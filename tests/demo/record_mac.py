@@ -12,7 +12,7 @@ from PIL import Image
 OUT = sys.argv[1]
 FR = os.path.join(OUT, "frames")
 os.makedirs(FR, exist_ok=True)
-FPS = 20
+FPS = 30
 
 
 def grab():
@@ -23,6 +23,8 @@ def grab():
     return Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA", Quartz.CGImageGetBytesPerRow(ref), 1)
 
 
+from concurrent.futures import ThreadPoolExecutor
+pool = ThreadPoolExecutor(4)
 log = open(os.path.join(OUT, "frames.jsonl"), "w")
 n = 0
 while not os.path.exists(os.path.join(OUT, "stop")):
@@ -30,9 +32,10 @@ while not os.path.exists(os.path.join(OUT, "stop")):
     img = grab()
     m = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
     name = f"{n:06d}.jpg"
-    img.convert("RGB").save(os.path.join(FR, name), quality=90)
+    pool.submit(lambda im, p: im.convert("RGB").save(p, quality=90), img, os.path.join(FR, name))
     log.write(json.dumps({"t": t0, "f": name, "mx": m.x, "my": m.y, "w": img.width, "h": img.height}) + "\n")
     log.flush()
     n += 1
     time.sleep(max(0.0, 1 / FPS - (time.time() - t0)))
+pool.shutdown(wait=True)
 print(n, "frames")

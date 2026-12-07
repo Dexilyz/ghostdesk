@@ -78,7 +78,7 @@ place(notes_win, nx, ny, nw, nh)
 
 cx, cy, cw, ch = int(W * 0.30), 70, int(W * 0.66), int(H * 0.80)
 subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--no-default-browser-check",
-                "--user-data-dir=/tmp/gd-demo/chrome", f"--app=file://{HERE}/page.html",
+                "--user-data-dir=/tmp/gd-demo/chrome", "--disable-features=Translate,TranslateUI", "--lang=ru", f"--app=file://{HERE}/page.html",
                 f"--window-position={cx},{cy}", f"--window-size={cw},{ch}"], check=True)
 time.sleep(6)
 chrome_pid = pid_of("Google Chrome")
@@ -86,6 +86,7 @@ print("Chrome pid", chrome_pid, flush=True)
 activate(chrome_pid)
 time.sleep(1.5)
 
+Quartz.CGWarpMouseCursorPosition(Quartz.CGPoint(cx + cw * 0.55, cy + ch * 0.45))  # the user's mouse rests on the player
 user = macbg.MacBG(None)
 hidden = macbg.MacBG(macbg.HIDDEN_DESKTOP)
 print(macbg.start_ghost(wait=8))
@@ -104,6 +105,7 @@ print(hidden.launch(report))
 time.sleep(2.5)
 hw = [w for w in hidden.list_windows() if "Отч" in w["title"]] or hidden.list_windows()
 hwid = hw[0]["hwnd"]
+print("hidden copy on screen:", [w["title"] for w in hidden._windows() if w["pid"] in hidden.my_pids and w["on_screen"]], flush=True)
 area = hidden.find(hwid, type="AXTextArea")[0]
 text = "Отчёт за неделю\n\nПродажи: 1 240 шт. (+12%)\nНовые клиенты: 38\nВозвраты: 2\n"
 for k in range(0, len(text) + 1, 6):

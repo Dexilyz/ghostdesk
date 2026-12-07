@@ -239,10 +239,41 @@ class MacBG:
                 for a in apps:
                     if self.desktop:
                         self.my_pids.add(a.processIdentifier())
-                        a.hide()
+                        self._hide_now(a.processIdentifier())
+                if self.desktop:
+                    self._start_keeper()
+                    end = time.time() + 3      # apps open their first windows a moment later
+                    while time.time() < end:
+                        for p in list(self.my_pids):
+                            self._hide_now(p)
+                        time.sleep(0.1)
                 return f"launched pid {apps[0].processIdentifier()}" + (" (hidden)" if self.desktop else "")
             time.sleep(0.25)
         return "launched (already running: it went to the background, no focus taken)"
+
+    @staticmethod
+    def _hide_now(pid):
+        """Hide an app through Accessibility (always current, unlike NSRunningApplication)."""
+        app = AX.AXUIElementCreateApplication(pid)
+        if _ax(app, "AXHidden") is not True:
+            AX.AXUIElementSetAttributeValue(app, "AXHidden", True)
+
+    def _start_keeper(self):
+        """Claude's programs must never show up: re-hide them if anything unhides them."""
+        if getattr(self, "_keeper", None):
+            return
+        import threading
+
+        def keep():
+            while True:
+                for p in list(self.my_pids):
+                    try:
+                        self._hide_now(p)
+                    except Exception:
+                        self.my_pids.discard(p)
+                time.sleep(0.2)
+        self._keeper = threading.Thread(target=keep, daemon=True)
+        self._keeper.start()
 
     def window_action(self, window, action, x=None, y=None, w=None, h=None):
         wid = self.resolve_window(window)

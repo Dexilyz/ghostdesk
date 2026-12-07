@@ -40,6 +40,9 @@ for _ in range(40):
 check("hidden TextEdit window found", win is not None, str(b.list_windows("TextEdit"))[:200])
 pid = b.list_windows()[0]["pid"] if win else None
 app = [AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)] if pid else []
+time.sleep(1.5)
+shown = [w["title"] for w in b._windows() if w["pid"] == pid and w["on_screen"]]
+check("no window of the hidden copy is on screen", not shown, str(shown))
 check("TextEdit is our own hidden copy", app and app[0].isHidden() and pid in b.my_pids, f"pid {pid}")
 
 if win:

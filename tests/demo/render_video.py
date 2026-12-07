@@ -126,9 +126,26 @@ INTRO_IMG = card("GhostDesk", "Claude работает в программах �
 OUTRO_IMG = card("GhostDesk", "Windows и macOS · расширение для Claude", "github.com/Dexilyz/ghostdesk")
 
 
+_img_cache = {}
+
+
+def load(name):
+    if name not in _img_cache:
+        if len(_img_cache) > 8:
+            _img_cache.pop(next(iter(_img_cache)))
+        _img_cache[name] = Image.open(os.path.join(SRC, "frames", name)).convert("RGB")
+    return _img_cache[name]
+
+
 def footage(t):
-    f = frame_at(t)
-    img = Image.open(os.path.join(SRC, "frames", f["f"])).convert("RGB")
+    i = max(0, bisect.bisect_right(ft, t) - 1)
+    f = frames[i]
+    img = load(f["f"])
+    if i + 1 < len(frames) and frames[i + 1]["t"] > f["t"]:
+        k = (t - f["t"]) / (frames[i + 1]["t"] - f["t"])
+        if 0.15 < k < 0.85:
+            img = Image.blend(img, load(frames[i + 1]["f"]), k)
+    img = img.copy()
     d = ImageDraw.Draw(img)
     mouse_arrow(d, f["mx"] * SCALE, f["my"] * SCALE, SCALE)
     cx, cy, z = camera(t)
