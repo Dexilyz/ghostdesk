@@ -241,11 +241,24 @@ def load(path):
     return _cache[path]
 
 
+_black = {}
+
+
+def is_black(path):
+    """A frame grabbed while the screen redrew (a window going full screen): all black, skip it."""
+    if path not in _black:
+        _black[path] = load(path).resize((32, 18)).convert("L").getextrema()[1] < 24
+    return _black[path]
+
+
 def blended(lst, times, t, folder):
     i = max(0, bisect.bisect_right(times, t) - 1)
+    while i > 0 and is_black(os.path.join(SRC, folder, lst[i]["f"])):
+        i -= 1
     f = lst[i]
     img = load(os.path.join(SRC, folder, f["f"]))
-    if i + 1 < len(lst) and lst[i + 1]["t"] > f["t"]:
+    if (i + 1 < len(lst) and lst[i + 1]["t"] > f["t"]
+            and not is_black(os.path.join(SRC, folder, lst[i + 1]["f"]))):
         k = (t - f["t"]) / (lst[i + 1]["t"] - f["t"])
         if 0.12 < k < 0.88:
             img = Image.blend(img, load(os.path.join(SRC, folder, lst[i + 1]["f"])), k)
