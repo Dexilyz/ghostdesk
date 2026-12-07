@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Lo-fi вечер</title>
+<style>
+html,body{margin:0;height:100%;background:#0f0f10;font-family:-apple-system,Helvetica,sans-serif;color:#eee;overflow:hidden}
+.stage{position:absolute;inset:0 0 86px 0;overflow:hidden;background:#17121f}
+.blob{position:absolute;border-radius:50%;filter:blur(40px);opacity:.75}
+.b1{width:520px;height:520px;background:#7f77dd;left:8%;top:10%;animation:m1 9s ease-in-out infinite alternate}
+.b2{width:460px;height:460px;background:#d85a30;right:6%;top:30%;animation:m2 11s ease-in-out infinite alternate}
+.b3{width:380px;height:380px;background:#1d9e75;left:38%;bottom:-8%;animation:m3 8s ease-in-out infinite alternate}
+@keyframes m1{to{transform:translate(180px,120px) scale(1.2)}}
+@keyframes m2{to{transform:translate(-160px,-90px) scale(.85)}}
+@keyframes m3{to{transform:translate(120px,-140px) scale(1.15)}}
+.title{position:absolute;left:40px;bottom:40px;font-size:44px;font-weight:600;letter-spacing:-.5px}
+.sub{position:absolute;left:42px;bottom:100px;font-size:18px;opacity:.75}
+.bars{position:absolute;right:48px;bottom:44px;display:flex;gap:6px;align-items:flex-end;height:60px}
+.bars i{width:8px;background:#fff;opacity:.85;border-radius:3px;animation:eq 1s ease-in-out infinite alternate}
+@keyframes eq{from{height:10px}to{height:60px}}
+.ctrl{position:absolute;left:0;right:0;bottom:0;height:86px;background:#151516;display:flex;align-items:center;gap:22px;padding:0 28px}
+.play{width:0;height:0;border-left:14px solid #fff;border-top:9px solid transparent;border-bottom:9px solid transparent;position:relative}
+.play:after{content:"";position:absolute;left:-14px;top:-9px;width:5px;height:18px;background:#151516}
+.track{flex:1;height:5px;background:#333;border-radius:3px;position:relative}
+.fill{position:absolute;left:0;top:0;bottom:0;background:#e24b4a;border-radius:3px;animation:prog 120s linear forwards;width:18%}
+@keyframes prog{to{width:100%}}
+.time{font-size:14px;opacity:.7;font-variant-numeric:tabular-nums}
+</style></head><body>
+<div class="stage"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+<div class="sub">Прямой эфир · 2,4 тыс. зрителей</div><div class="title">Lo-fi вечер</div>
+<div class="bars"><i style="animation-delay:-.2s"></i><i style="animation-delay:-.5s"></i><i style="animation-delay:-.1s"></i><i style="animation-delay:-.7s"></i><i style="animation-delay:-.3s"></i><i style="animation-delay:-.9s"></i><i style="animation-delay:-.4s"></i></div></div>
+<div class="ctrl"><div class="play"></div><div class="time" id="t">12:04</div><div class="track"><div class="fill"></div></div><div class="time">1:04:00</div></div>
+<script>let s=724;setInterval(()=>{s++;document.getElementById('t').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},1000)</script>
+</body></html>

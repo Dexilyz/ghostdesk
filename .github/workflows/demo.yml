@@ -1,0 +1,48 @@
+name: demo video (macOS)
+on: workflow_dispatch
+
+jobs:
+  film:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install GhostDesk through the launcher
+        run: |
+          python - <<'EOF'
+          import os, sys
+          sys.path.insert(0, "server")
+          os.environ["GHOSTDESK_DATA"] = os.path.expanduser("~/gd")
+          import launcher
+          launcher.install()
+          EOF
+          ~/gd/venv/bin/pip install -q imageio-ffmpeg
+      - name: Grant Accessibility and Screen Recording to that python
+        run: |
+          PY=$(~/gd/venv/bin/python -c "import os,sys;print(os.path.realpath(sys.executable))")
+          for DB in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            for SVC in kTCCServiceAccessibility kTCCServiceScreenCapture kTCCServicePostEvent kTCCServiceAppleEvents; do
+              sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES ('$SVC','$PY',1,2,4,1,'UNUSED',0);" || true
+            done
+          done
+          system_profiler SPDisplaysDataType | grep -i -E "resolution|retina" || true
+      - name: Film the scenario
+        run: |
+          OUT=$RUNNER_TEMP/film; mkdir -p $OUT
+          ~/gd/venv/bin/python tests/demo/record_mac.py $OUT > $OUT/rec.log 2>&1 &
+          sleep 2
+          ~/gd/venv/bin/python tests/demo/demo_mac.py $OUT
+          touch $OUT/stop; sleep 2; cat $OUT/rec.log
+          cat "$HOME/Library/Application Support/GhostDesk/ghost.log" || true
+      - name: Render the video
+        run: ~/gd/venv/bin/python tests/demo/render_video.py $RUNNER_TEMP/film $RUNNER_TEMP/ghostdesk-mac.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ghostdesk-mac-video
+          path: |
+            ${{ runner.temp }}/ghostdesk-mac.mp4
+            ${{ runner.temp }}/film/events.jsonl
+            ${{ runner.temp }}/film/frames/000100.jpg
+            ${{ runner.temp }}/film/frames/000300.jpg
