@@ -1,5 +1,7 @@
 # GhostDesk
 
+**Video (macOS):** [docs/ghostdesk-mac.mp4](docs/ghostdesk-mac.mp4) - filmed on a real Mac by `.github/workflows/demo.yml`.
+
 Claude works in your desktop apps **in the background**, on Windows and macOS. You keep using the same computer: your mouse, keyboard, active window and screen stay yours.
 
 - Programs Claude needs start **invisibly**. On Windows they run on a separate hidden desktop. On macOS they start hidden (`open -g -j`).

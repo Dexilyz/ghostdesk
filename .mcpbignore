@@ -23,3 +23,4 @@ LICENSE
 mac-proof/
 .gitattributes
 .gitignore
+docs/
