@@ -354,7 +354,9 @@ activate(chat_pid)
 time.sleep(0.6)
 TASK = ("Сделай отчёт за неделю и допиши в заметки дела: посылка, бабушка, стоматолог, "
         "подарок Лене, интернет, книга")
+ev("fast", on=True, chars=len(TASK) + 2)
 human_type(TASK, typo_at=31)
+ev("fast", on=False)
 time.sleep(0.4)
 key_code(36)                                      # Return
 ev("task")

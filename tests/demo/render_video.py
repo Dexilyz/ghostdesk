@@ -51,7 +51,35 @@ ghost = rd("ghost_events.jsonl")
 ft = [f["t"] for f in frames]
 t_start = next(e["t"] for e in events if e["kind"] == "start") - 0.3
 t_end = next(e["t"] for e in events if e["kind"] == "end")
-BODY = t_end - t_start
+BODY_FILM = t_end - t_start
+# the person's typing is filmed slower than they type (posting keys is slow on the test machine):
+# that stretch plays faster, at about 0.11 s a letter
+SEGS = []
+_on = None
+for e in events:
+    if e["kind"] == "fast" and e.get("on"):
+        _on = e
+    elif e["kind"] == "fast" and _on:
+        a, b = _on["t"] - t_start, e["t"] - t_start
+        SEGS.append((a, b, max(1.0, (b - a) / (max(1, _on.get("chars", 1)) * 0.11))))
+        _on = None
+BODY = BODY_FILM - sum((b - a) * (1 - 1 / sp) for a, b, sp in SEGS)
+
+
+def film_at(v):
+    """Video seconds into the body -> film seconds."""
+    t, shift = v, 0.0
+    for a, b, sp in SEGS:
+        va = a - shift                      # where the stretch starts on the video clock
+        vb = va + (b - a) / sp
+        if t < va:
+            return t + shift
+        if t < vb:
+            return a + (t - va) * sp
+        shift += (b - a) - (b - a) / sp
+    return t + shift
+
+
 TOTAL = INTRO + BODY + OUTRO
 
 try:
@@ -472,10 +500,10 @@ for i in range(n):
         img = intro(tt)
     elif tt < INTRO - 0.35 + REVEAL:                      # the two screens rise into place
         q = ease((tt - (INTRO - 0.35)) / REVEAL)
-        b = zoomed(body(t_start + max(0.0, tt - INTRO)), 0.965 + 0.035 * q)
+        b = zoomed(body(t_start + film_at(max(0.0, tt - INTRO))), 0.965 + 0.035 * q)
         img = Image.blend(blank, b, q)
     elif tt < INTRO + BODY:
-        img = body(t_start + tt - INTRO)
+        img = body(t_start + film_at(tt - INTRO))
     elif tt < INTRO + BODY + 0.8:                          # and settle away
         q = ease((tt - INTRO - BODY) / 0.8)
         img = Image.blend(zoomed(body(t_end), 1 - 0.02 * q), blank, q)
