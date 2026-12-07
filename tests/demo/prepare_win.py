@@ -26,3 +26,15 @@ img = img.filter(ImageFilter.GaussianBlur(240))
 path = r"C:\gd-demo-wallpaper.jpg"
 img.save(path, quality=92)
 print("wallpaper:", ctypes.windll.user32.SystemParametersInfoW(20, 0, path, 3))
+
+# the runner's own console windows stay out of the picture
+import win32gui  # noqa: E402
+
+
+def _hide(h, _):
+    if win32gui.IsWindowVisible(h) and win32gui.GetClassName(h) in ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"):
+        win32gui.ShowWindow(h, 6)   # SW_MINIMIZE
+        print("minimized:", win32gui.GetWindowText(h)[:60])
+
+
+win32gui.EnumWindows(_hide, None)

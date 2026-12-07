@@ -522,17 +522,26 @@ class WinBG:
                 if fb:
                     return left, fb[1], fb[3]
                 return left, r0.top + 6, 18.0
+            # line breaks have no box: step back to the last visible character, count the breaks
+            k, breaks = index - 1, 0
+            while k >= 0 and text[k] in "\r\n":
+                if text[k] == "\n" or not (k + 1 < len(text) and text[k + 1] == "\n"):
+                    breaks += 1
+                k -= 1
+            if k < 0:
+                if not fb:
+                    return None
+                return left, fb[1] + fb[3] * breaks, fb[3]
             r = doc.Clone()
             r.MoveEndpointByRange(1, r, 0)
-            r.Move(0, index - 1)                            # onto the character before the caret
+            r.Move(0, k)                                    # onto the last visible character
             r.ExpandToEnclosingUnit(0)
             b = list(r.GetBoundingRectangles() or [])
             if not b:
                 return None
-            ch = text[index - 1] if index - 1 < len(text) else ""
             x, top, w, h = b[-4], b[-3], b[-2], b[-1]
-            if ch in "\r\n":
-                return left, top + h, h
+            if breaks:
+                return left, top + h * breaks, h
             return x + w, top, h
         except Exception:
             return None

@@ -145,7 +145,7 @@ def type_hidden(el, wid, text, per_char=0.085, at_char=None):
 os.makedirs(r"C:\gd-demo", exist_ok=True)
 notes = r"C:\gd-demo\Заметки.txt"
 with open(notes, "w", encoding="utf-8-sig") as f:
-    f.write("Список на выходные\r\n\r\n- купить молоко\r\n")
+    f.write("Список на выходные\r\n\r\n- купить молоко")
 subprocess.Popen(["notepad.exe", notes])
 notes_win = wait_window("Заметки")
 nx, ny, nw, nh = 60, 110, int(W * 0.46), int(H * 0.62)
@@ -207,7 +207,7 @@ ev("claude_win", wid=notes_win, label="Твои заметки · за окно�
 caption("Он дописывает твои заметки. Они за окном Chrome.")
 time.sleep(1.4)
 ua = (user.find(notes_win, type="Edit") or user.find(notes_win, type="Document"))[0]
-user.set_text(ua["ref"], "- забрать посылку\r\n- позвонить бабушке\r\n", append=True)
+user.set_text(ua["ref"], "\r\n- забрать посылку\r\n- позвонить бабушке", append=True)
 caption("Оранжевая каретка — это пишет Claude. Твоя мышь на месте.",
         focus=[cx + cw * 0.55, cy + ch * 0.45], zoom=1.35)
 time.sleep(3.2)
@@ -216,14 +216,14 @@ time.sleep(3.2)
 caption("Переключишься — увидишь, как он пишет.", focus=[nx + nw * 0.35, ny + nh * 0.35], zoom=1.5)
 activate(notes_win)
 time.sleep(1.4)
-user.set_text(ua["ref"], "- записаться к стоматологу\r\n", append=True)
+user.set_text(ua["ref"], "\r\n- записаться к стоматологу", append=True)
 time.sleep(2.6)
 
 # ------------------------------------------------------------------ 5. back to the stream
 caption("Вернулся к эфиру. Claude продолжает.")
 activate(chrome_win)
 time.sleep(1.2)
-user.set_text(ua["ref"], "Готово: 4 дела в списке\r\n", append=True)
+user.set_text(ua["ref"], "\r\n\r\nГотово: 4 дела в списке", append=True)
 time.sleep(2.6)
 caption("Claude — в фоне. Ты — на переднем плане.")
 time.sleep(3.8)
