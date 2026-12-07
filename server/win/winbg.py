@@ -310,6 +310,15 @@ class WinBG:
             if os.environ.get("GHOSTDESK_VIEWER", "0") == "1":
                 start_viewer()
             self._say(f"Запускаю {os.path.basename(target)}")
+            if os.path.splitext(target)[1].lower() not in (".exe", ".com", ".bat", ".cmd", "") \
+                    and os.path.exists(target):
+                # a document: start the program it opens with, on the hidden desktop
+                try:
+                    exe = win32api.FindExecutable(target)[1]
+                    if exe and os.path.exists(exe):
+                        target, args = exe, f'"{os.path.abspath(target)}" {args}'.strip()
+                except Exception:
+                    pass
             si = win32process.STARTUPINFO()
             si.lpDesktop = "WinSta0\\" + self.desktop
             cmd = f'"{target}" {args}'.strip()
@@ -492,6 +501,46 @@ class WinBG:
             self._recorder = Recorder(_grab)
         return self._recorder
 
+    def _caret_box(self, el, index):
+        """(x, top, height) in screen pixels of a text caret placed before character `index`, from
+        the element's own UI Automation text ranges. After a line break: start of the next line."""
+        try:
+            tp = self._pattern(el, P_TEXT, UIA.IUIAutomationTextPattern)
+            if not tp:
+                return None
+            doc = tp.DocumentRange
+            text = doc.GetText(-1) or ""
+            if index is None or index > len(text):
+                index = len(text)                           # the end (apps may turn "\r\n" into "\r")
+            first = doc.Clone()
+            first.MoveEndpointByRange(1, first, 0)          # End -> Start: empty range at the start
+            first.ExpandToEnclosingUnit(0)                  # the first character
+            fb = list(first.GetBoundingRectangles() or [])
+            r0 = el.CurrentBoundingRectangle
+            left = fb[0] if fb else r0.left + 6
+            if index <= 0 or not text:
+                if fb:
+                    return left, fb[1], fb[3]
+                return left, r0.top + 6, 18.0
+            r = doc.Clone()
+            r.MoveEndpointByRange(1, r, 0)
+            r.Move(0, index - 1)                            # onto the character before the caret
+            r.ExpandToEnclosingUnit(0)
+            b = list(r.GetBoundingRectangles() or [])
+            if not b:
+                return None
+            ch = text[index - 1] if index - 1 < len(text) else ""
+            x, top, w, h = b[-4], b[-3], b[-2], b[-1]
+            if ch in "\r\n":
+                return left, top + h, h
+            return x + w, top, h
+        except Exception:
+            return None
+
+    def _caret(self, el, index):
+        b = self._caret_box(el, index)
+        return (b[0] + 2, b[1] + b[2] * 0.8) if b else None
+
     @staticmethod
     def _center(el):
         r = el.CurrentBoundingRectangle
@@ -548,12 +597,20 @@ class WinBG:
         if p and not p.CurrentIsReadOnly:
             cur = (p.CurrentValue if append else "") or ""
             if self._live() and text:
-                # type it letter by letter so the user can watch it appear
-                x, y = self._center(el)
-                self._show(x, y, f"Пишу: {text[:80]}", click=True, hwnd=self.ref_win.get(ref))
+                # type it letter by letter so the user can watch it appear: the cursor clicks once
+                # where the text goes and stays there, Claude's orange caret runs along the text
+                hwnd = self.ref_win.get(ref)
+                extra = {"hwnd": int(hwnd)} if (hwnd and not self.desktop) else {}
+                x, y = self._caret(el, None) or self._center(el)
+                self._show(x, y, f"Пишу: {text[:80]}", click=True, hwnd=hwnd)
                 step = min(0.06, 4.0 / max(1, len(text)))
-                for i in range(1, len(text) + 1):
-                    p.SetValue(cur + text[:i])
+                for i in range(0, len(text) + 1):
+                    if i:
+                        p.SetValue(cur + text[:i])
+                    if extra:
+                        b = self._caret_box(el, None)
+                        if b:
+                            emit("caret", x=round(b[0], 1), y=round(b[1], 1), h=round(b[2], 1), **extra)
                     time.sleep(step)
                 if not self.desktop and self.ref_win.get(ref):
                     self._rec().record(self.ref_win[ref], "typed", x, y, text, delay=0.15)

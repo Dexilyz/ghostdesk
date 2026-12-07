@@ -1,0 +1,37 @@
+"""Screen recorder for the Windows demo: the whole screen ~30 times a second into OUT/frames, with
+the time and the real mouse position of every frame in OUT/frames.jsonl. Stops when OUT/stop exists."""
+import ctypes
+import json
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import win32api
+from PIL import ImageGrab
+
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+except Exception:
+    pass
+
+OUT = sys.argv[1]
+FR = os.path.join(OUT, "frames")
+os.makedirs(FR, exist_ok=True)
+FPS = 30
+pool = ThreadPoolExecutor(4)
+log = open(os.path.join(OUT, "frames.jsonl"), "w")
+n = 0
+t_first = time.time()
+while not os.path.exists(os.path.join(OUT, "stop")):
+    t0 = time.time()
+    img = ImageGrab.grab()
+    mx, my = win32api.GetCursorPos()
+    name = f"{n:06d}.jpg"
+    pool.submit(lambda im, p: im.save(p, quality=90), img, os.path.join(FR, name))
+    log.write(json.dumps({"t": t0, "f": name, "mx": mx, "my": my, "w": img.width, "h": img.height}) + "\n")
+    log.flush()
+    n += 1
+    time.sleep(max(0.0, 1 / FPS - (time.time() - t0)))
+pool.shutdown(wait=True)
+print(n, "frames,", round(n / max(0.1, time.time() - t_first), 1), "fps")

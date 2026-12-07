@@ -1,6 +1,8 @@
 # GhostDesk
 
-**Video (macOS):** [docs/ghostdesk-mac.mp4](docs/ghostdesk-mac.mp4) - filmed on a real Mac by `.github/workflows/demo.yml`.
+**Everything in the background.** · **Всё — в фоне.**
+
+**Videos:** [Windows](docs/ghostdesk-windows.mp4) · [macOS](docs/ghostdesk-mac.mp4) - filmed on real machines by `.github/workflows/demo-win.yml` and `demo.yml`.
 
 Claude works in your desktop apps **in the background**, on Windows and macOS. You keep using the same computer: your mouse, keyboard, active window and screen stay yours.
 

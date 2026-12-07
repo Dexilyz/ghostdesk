@@ -1,0 +1,51 @@
+name: demo video (Windows)
+on: workflow_dispatch
+
+jobs:
+  film:
+    runs-on: windows-latest
+    defaults:
+      run: { shell: pwsh }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install GhostDesk through the launcher
+        run: |
+          $env:GHOSTDESK_DATA = "$env:RUNNER_TEMP\gd"
+          python -c "import sys; sys.path.insert(0, 'server'); import launcher; launcher.install(); print('ready', launcher.env_ready())"
+          & "$env:RUNNER_TEMP\gd\venv\Scripts\pip.exe" install -q imageio-ffmpeg
+      - name: Prepare the PC (screen size, wallpaper)
+        run: |
+          & "$env:RUNNER_TEMP\gd\venv\Scripts\python.exe" tests/demo/prepare_win.py
+          Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Name, MainWindowTitle | Format-Table -AutoSize
+      - name: Film the scenario
+        timeout-minutes: 6
+        run: |
+          $py = "$env:RUNNER_TEMP\gd\venv\Scripts\python.exe"
+          $out = "$env:RUNNER_TEMP\film"; New-Item -ItemType Directory -Force $out | Out-Null
+          $rec = Start-Process $py -ArgumentList "tests/demo/record_win.py", $out -PassThru -NoNewWindow -RedirectStandardOutput "$out\rec.log"
+          Start-Sleep 2
+          & $py -u tests/demo/demo_win.py $out
+          if ($LASTEXITCODE) { "DEMO FAILED $LASTEXITCODE" }
+          New-Item "$out\stop" -ItemType File | Out-Null
+          $rec.WaitForExit(20000) | Out-Null
+          Get-Content "$out\rec.log"
+          Get-Content "$env:LOCALAPPDATA\GhostDesk\ghost.log" -ErrorAction SilentlyContinue
+      - name: Render the video
+        if: always()
+        timeout-minutes: 20
+        run: |
+          & "$env:RUNNER_TEMP\gd\venv\Scripts\python.exe" tests/demo/render_video.py "$env:RUNNER_TEMP\film" "$env:RUNNER_TEMP\ghostdesk-windows.mp4" win
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ghostdesk-windows-video
+          path: |
+            ${{ runner.temp }}/ghostdesk-windows.mp4
+            ${{ runner.temp }}/film/events.jsonl
+            ${{ runner.temp }}/film/claude.jsonl
+            ${{ runner.temp }}/film/ghost_events.jsonl
+            ${{ runner.temp }}/film/claude/00040.jpg
+            ${{ runner.temp }}/film/frames/000100.jpg
+            ${{ runner.temp }}/film/frames/000600.jpg

@@ -17,7 +17,7 @@ jobs:
           import launcher
           launcher.install()
           EOF
-          ~/gd/venv/bin/pip install -q imageio-ffmpeg numpy
+          ~/gd/venv/bin/pip install -q imageio-ffmpeg
       - name: Grant Accessibility and Screen Recording to that python
         run: |
           PY=$(~/gd/venv/bin/python -c "import os,sys;print(os.path.realpath(sys.executable))")
@@ -51,7 +51,7 @@ jobs:
       - name: Render the video
         if: always()
         timeout-minutes: 15
-        run: ~/gd/venv/bin/python tests/demo/render_video.py $RUNNER_TEMP/film $RUNNER_TEMP/ghostdesk-mac.mp4
+        run: ~/gd/venv/bin/python tests/demo/render_video.py $RUNNER_TEMP/film $RUNNER_TEMP/ghostdesk-mac.mp4 mac
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -16,8 +16,7 @@ FPS = 30
 
 
 def grab():
-    ref = Quartz.CGWindowListCreateImage(Quartz.CGRectInfinite, Quartz.kCGWindowListOptionOnScreenOnly,
-                                         Quartz.kCGNullWindowID, Quartz.kCGWindowImageDefault)
+    ref = Quartz.CGDisplayCreateImage(Quartz.CGMainDisplayID())   # faster than the window list
     w, h = Quartz.CGImageGetWidth(ref), Quartz.CGImageGetHeight(ref)
     data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(ref))
     return Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA", Quartz.CGImageGetBytesPerRow(ref), 1)
@@ -27,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 pool = ThreadPoolExecutor(4)
 log = open(os.path.join(OUT, "frames.jsonl"), "w")
 n = 0
+t_first = time.time()
 while not os.path.exists(os.path.join(OUT, "stop")):
     t0 = time.time()
     img = grab()
@@ -38,4 +38,4 @@ while not os.path.exists(os.path.join(OUT, "stop")):
     n += 1
     time.sleep(max(0.0, 1 / FPS - (time.time() - t0)))
 pool.shutdown(wait=True)
-print(n, "frames")
+print(n, "frames,", round(n / max(0.1, time.time() - t_first), 1), "fps")

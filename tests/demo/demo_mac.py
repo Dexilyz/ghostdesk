@@ -84,39 +84,58 @@ def window_rect(wid):
     return None
 
 
+_counter = {"n": 0}
+_busy = threading.Semaphore(4)
+
+
+def _save(img, wid, rect, t0):
+    with lock:
+        n = _counter["n"]
+        _counter["n"] += 1
+    name = f"{n:05d}.jpg"
+    img.convert("RGB").save(os.path.join(OUT, "claude", name), quality=90)
+    with lock:
+        clog.write(json.dumps({"t": t0, "f": name, "wid": wid, "rect": rect, "w": img.width, "h": img.height}) + "\n")
+        clog.flush()
+
+
+def _shot_hidden(wid, rect, t0, k):
+    """A hidden app's window: the window server still draws it for screencapture -l (slow, so
+    several run at once to keep the picture moving)."""
+    try:
+        p = f"/tmp/gd-demo/cam{k % 8}.png"
+        subprocess.run(["screencapture", "-x", "-o", f"-l{int(wid)}", p], capture_output=True, timeout=5)
+        img = Image.open(p)
+        img.load()
+        _save(img, wid, rect, t0)
+    except Exception as e:  # noqa: BLE001
+        print("claude camera (hidden):", repr(e), flush=True)
+    finally:
+        _busy.release()
+
+
 def claude_camera():
-    n = 0
+    k = 0
     while not view["stop"]:
         t0 = time.time()
         wid = view["wid"]
         if wid:
             try:
-                ref = Quartz.CGWindowListCreateImage(Quartz.CGRectNull, Quartz.kCGWindowListOptionIncludingWindow,
-                                                     wid, Quartz.kCGWindowImageBoundsIgnoreFraming)
                 rect = window_rect(wid) or view.get("rect")
-                img = None
-                if ref is not None and Quartz.CGImageGetWidth(ref) > 1:
+                ref = None if view.get("hidden") else Quartz.CGWindowListCreateImage(
+                    Quartz.CGRectNull, Quartz.kCGWindowListOptionIncludingWindow, wid,
+                    Quartz.kCGWindowImageBoundsIgnoreFraming)
+                if ref is not None and Quartz.CGImageGetWidth(ref) > 1 and rect:
                     w, h = Quartz.CGImageGetWidth(ref), Quartz.CGImageGetHeight(ref)
                     data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(ref))
-                    img = Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA",
-                                           Quartz.CGImageGetBytesPerRow(ref), 1)
-                else:  # a hidden app's window: the window server still draws it for screencapture -l
-                    subprocess.run(["screencapture", "-x", "-o", f"-l{int(wid)}", "/tmp/gd-demo/cam.png"],
-                                   capture_output=True, timeout=5)
-                    img = Image.open("/tmp/gd-demo/cam.png")
-                    img.load()
-                    w, h = img.size
-                if img is not None and rect:
-                    name = f"{n:05d}.jpg"
-                    img.convert("RGB").save(os.path.join(OUT, "claude", name), quality=90)
-                    with lock:
-                        clog.write(json.dumps({"t": t0, "f": name, "wid": wid, "rect": rect, "w": w, "h": h}) + "\n")
-                        clog.flush()
-                    n += 1
+                    _save(Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA",
+                                           Quartz.CGImageGetBytesPerRow(ref), 1), wid, rect, t0)
+                elif rect and _busy.acquire(blocking=False):
+                    k += 1
+                    threading.Thread(target=_shot_hidden, args=(wid, rect, t0, k), daemon=True).start()
             except Exception as e:  # noqa: BLE001
                 print("claude camera:", repr(e), flush=True)
-        time.sleep(max(0.0, 0.08 - (time.time() - t0)))
-
+        time.sleep(max(0.0, 1 / 24 - (time.time() - t0)))
 
 # ------------------------------------------------------------------ the user's own setup
 os.makedirs("/tmp/gd-demo", exist_ok=True)
@@ -168,6 +187,7 @@ hwid = hw[0]["hwnd"]
 print("hidden copy on screen:", [w["title"] for w in hidden._windows()
                                  if w["pid"] in hidden.my_pids and w["on_screen"]], flush=True)
 view["rect"] = hidden._win_info(hwid)["rect"]
+view["hidden"] = True
 view["wid"] = hwid
 ev("claude_win", wid=hwid, label="TextEdit · скрыт от тебя")
 area = hidden.find(hwid, type="AXTextArea")[0]
@@ -187,6 +207,7 @@ time.sleep(2.0)
 # ------------------------------------------------------------------ 3. Claude in the user's window behind Chrome
 uw = [w for w in user.list_windows("Заметки") if w["pid"] == te_pid][0]["hwnd"]
 view["rect"] = None
+view["hidden"] = False
 view["wid"] = uw
 ev("claude_win", wid=uw, label="Твои заметки · за окном Chrome")
 caption("Он дописывает твои заметки. Они за окном Chrome.")
@@ -210,7 +231,7 @@ activate(chrome_pid)
 time.sleep(1.2)
 user.set_text(ua["ref"], "Готово: 4 дела в списке\n", append=True)
 time.sleep(2.6)
-caption("Один Mac. Двое за работой.")
+caption("Claude — в фоне. Ты — на переднем плане.")
 time.sleep(3.6)
 ev("end")
 view["stop"] = True

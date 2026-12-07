@@ -1,7 +1,7 @@
 {
   "name": "ghostdesk",
   "owner": { "name": "GhostDesk" },
-  "description": "GhostDesk: Claude works in desktop apps in the background on Windows and macOS.",
+  "description": "GhostDesk - everything in the background. Claude works in desktop apps on Windows and macOS.",
   "plugins": [
     {
       "name": "ghostdesk",

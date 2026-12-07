@@ -2,8 +2,9 @@
   left  - "Твой экран": the user's whole screen as recorded (their mouse never moves),
   right - "Экран Claude": the window Claude is working in, even when it is hidden or covered,
           with Claude's orange caret while it types and its arrow parked where it clicked.
-Title lines, big captions under the panels, an end card, and original music (music.py).
-    render_video.py <film dir> <out.mp4>          1920x1080, 30 fps, H.264 + AAC"""
+Title lines, big captions under the panels, an end card. Music is laid on top afterwards
+(add_music.py), so the film itself is silent.
+    render_video.py <film dir> <out.mp4> [mac|win]          1920x1080, 30 fps, H.264"""
 import bisect
 import json
 import math
@@ -14,11 +15,11 @@ import sys
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import music  # noqa: E402
-
 SRC = sys.argv[1]
 OUT_MP4 = sys.argv[2]
+PLATFORM = sys.argv[3] if len(sys.argv) > 3 else "mac"
+MACHINE = "Один Mac." if PLATFORM == "mac" else "Один ПК."
+TAGLINE = "Всё — в фоне."
 VW, VH, FPS = 1920, 1080, 30
 INTRO, OUTRO = 3.8, 5.0
 BG = (245, 245, 247)
@@ -39,7 +40,7 @@ def rd(name):
 
 
 frames = rd("frames.jsonl")
-cframes = rd("claude.jsonl")
+cframes = sorted(rd("claude.jsonl"), key=lambda f: f["t"])
 events = rd("events.jsonl")
 ghost = rd("ghost_events.jsonl")
 ft = [f["t"] for f in frames]
@@ -388,7 +389,7 @@ def intro(tt):
     im = Image.new("RGB", (VW, VH), BG)
     d = ImageDraw.Draw(im)
     out = 1 - ease((tt - (INTRO - 1.0)) / 0.55)
-    for i, (s, col, at) in enumerate((("Один Mac.", INK, 0.35), ("Два экрана.", ORANGE_DEEP, 1.15))):
+    for i, (s, col, at) in enumerate(((MACHINE, INK, 0.35), ("Два экрана.", ORANGE_DEEP, 1.15))):
         a = ease_out((tt - at) / 0.8) * out
         text(d, (VW / 2, VH / 2 - 62 + i * 128 + (1 - ease_out((tt - at) / 0.8)) * 26), s, F_HERO, col, a)
     return im
@@ -408,7 +409,7 @@ def outro(tt):
 
     claude_mark(d, VW / 2, VH / 2 - 250 + (1 - a(0.2)) * 20, 3.4, a(0.2))
     text(d, (VW / 2, VH / 2 - 70 + (1 - a(0.45)) * 24), "GhostDesk", F_TITLE, INK, a(0.45))
-    text(d, (VW / 2, VH / 2 + 50 + (1 - a(0.9)) * 18), "Claude работает в фоне. Не мешая тебе.", F_SUB, GREY, a(0.9))
+    text(d, (VW / 2, VH / 2 + 50 + (1 - a(0.9)) * 18), TAGLINE, F_SUB, GREY, a(0.9))
     text(d, (VW / 2, VH / 2 + 160), "Windows  ·  macOS", F_SMALL, INK, a(1.5))
     text(d, (VW / 2, VH / 2 + 212), "github.com/Dexilyz/ghostdesk", F_SMALL, ORANGE_DEEP, a(1.8))
     return im
@@ -426,14 +427,11 @@ def zoomed(img, z):
 
 
 # ------------------------------------------------------------------ encode
-wav = os.path.splitext(OUT_MP4)[0] + "-music.wav"
-music.make(TOTAL, INTRO, OUTRO, wav)
 ff = imageio_ffmpeg.get_ffmpeg_exe()
 enc = subprocess.Popen([ff, "-y", "-loglevel", "error",
                         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{VW}x{VH}", "-r", str(FPS), "-i", "-",
-                        "-i", wav,
                         "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
-                        "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", OUT_MP4],
+                        "-movflags", "+faststart", OUT_MP4],
                        stdin=subprocess.PIPE)
 REVEAL = 0.9
 n = int(TOTAL * FPS)
@@ -458,5 +456,4 @@ for i in range(n):
         print(f"{i}/{n}", flush=True)
 enc.stdin.close()
 enc.wait()
-os.remove(wav)
 print("video", OUT_MP4, round(TOTAL, 1), "s")

@@ -1,7 +1,7 @@
 {
   "name": "ghostdesk",
   "version": "0.1.0",
-  "description": "Claude works in desktop apps in the background on Windows and macOS: no mouse, no keyboard, no focus stealing, programs run invisibly.",
+  "description": "Everything in the background. Claude works in desktop apps on Windows and macOS: no mouse, no keyboard, no focus stealing, programs run invisibly.",
   "author": { "name": "GhostDesk" },
   "license": "MIT",
   "keywords": ["desktop", "automation", "background", "computer-use", "windows", "macos"],

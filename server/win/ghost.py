@@ -113,6 +113,12 @@ class Ghost:
         user32.CreateWindowExW.restype = wt.HWND
         self.hwnd = user32.CreateWindowExW(WS_EX, "ClaudeGhostCursor", "Claude cursor", WS_POPUP,
                                            0, 0, 1, 1, None, None, wc.hInstance, None)
+        # Claude's own text caret: an orange bar where Claude is typing (the arrow stays put)
+        self.caret_hwnd = user32.CreateWindowExW(WS_EX, "ClaudeGhostCursor", "Claude caret", WS_POPUP,
+                                                 0, 0, 1, 1, None, None, wc.hInstance, None)
+        self.caret = None          # (x, top, h, time, hwnd)
+        self.caret_bmp = None      # (h, hbitmap, w)
+        self.caret_shown = False
         self.screen_dc = user32.GetDC(None)
         self.mem_dc = gdi32.CreateCompatibleDC(self.screen_dc)
         self.target = None
@@ -201,6 +207,9 @@ class Ghost:
                 self.target = None
                 continue
             self.target = int(e["hwnd"])
+            if k == "caret":
+                self.caret = (float(e["x"]), float(e["y"]), float(e.get("h", 18)), time.time(), self.target)
+                continue
             if "x" in e:
                 tgt = (float(e["x"]), float(e["y"]))
                 start = self.pos or (tgt[0] + 60, tgt[1] + 50)
@@ -215,6 +224,61 @@ class Ghost:
             return 0
         p = math.sin(math.pi * age / 0.28)  # squeeze in and out
         return int(round(p * 5))
+
+    CARET_RGB = (216, 90, 48)
+    CARET_LINGER = 3.0
+
+    def _caret_bitmap(self, h):
+        if self.caret_bmp and self.caret_bmp[0] == h:
+            return self.caret_bmp
+        from PIL import Image, ImageDraw
+        w = max(3, round(h / 9))
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        ImageDraw.Draw(img).rounded_rectangle((0, 0, w - 1, h - 1), w / 2, fill=self.CARET_RGB + (255,))
+        if self.caret_bmp:
+            gdi32.DeleteObject(self.caret_bmp[1])
+        hbmp, _, _ = to_bitmap(img)
+        self.caret_bmp = (h, hbmp, w)
+        return self.caret_bmp
+
+    def place_caret(self):
+        """Solid while Claude types, blinks for a moment after, then gone. Stacked like the arrow:
+        right above the target window, so it is covered by whatever covers that window."""
+        c = self.caret
+        show = False
+        if c and not self.replay:
+            x, top, h, t0, hwnd = c
+            idle = time.time() - t0
+            show = (idle < self.CARET_LINGER and user32.IsWindow(hwnd) and user32.IsWindowVisible(hwnd)
+                    and not user32.IsIconic(hwnd) and (idle < 0.5 or (idle - 0.5) % 1.06 < 0.53))
+        if not show:
+            if self.caret_shown:
+                user32.ShowWindow(self.caret_hwnd, 0)
+                self.caret_shown = False
+            return
+        hh, hbmp, w = self._caret_bitmap(max(8, int(round(h))))
+        px, py = int(round(x - w / 2)), int(round(top))
+        if getattr(self, "_caret_drawn", None) != (px, py, hh):
+            old = gdi32.SelectObject(self.mem_dc, hbmp)
+            blend = BLENDFUNCTION(0, 0, 255, 1)
+            ptd, sz, pts = wt.POINT(px, py), wt.SIZE(w, hh), wt.POINT(0, 0)
+            user32.UpdateLayeredWindow(self.caret_hwnd, self.screen_dc, ctypes.byref(ptd), ctypes.byref(sz),
+                                       self.mem_dc, ctypes.byref(pts), 0, ctypes.byref(blend), 2)
+            gdi32.SelectObject(self.mem_dc, old)
+            self._caret_drawn = (px, py, hh)
+        flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW
+        above = user32.GetWindow(hwnd, GW_HWNDPREV)
+        if above in (self.caret_hwnd, self.hwnd):
+            insert = self.hwnd if above == self.hwnd else None    # already right above the target
+            if insert is None:
+                flags |= SWP_NOZORDER
+        elif above and not (user32.GetWindowLongW(above, -20) & WS_EX_TOPMOST
+                            and not user32.GetWindowLongW(hwnd, -20) & WS_EX_TOPMOST):
+            insert = above
+        else:
+            insert = wt.HWND(0)
+        user32.SetWindowPos(self.caret_hwnd, insert, 0, 0, 0, 0, flags)
+        self.caret_shown = True
 
     def place(self):
         t = self.target
@@ -279,6 +343,7 @@ class Ghost:
             if p >= 1:
                 self.anim = None
         self.place()
+        self.place_caret()
         if self.tray and time.time() - self._tray_t > 0.4:
             self._tray_t = time.time()
             title = ""
