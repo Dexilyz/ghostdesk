@@ -17,7 +17,7 @@ jobs:
           import launcher
           launcher.install()
           EOF
-          ~/gd/venv/bin/pip install -q imageio-ffmpeg
+          ~/gd/venv/bin/pip install -q imageio-ffmpeg numpy
       - name: Grant Accessibility and Screen Recording to that python
         run: |
           PY=$(~/gd/venv/bin/python -c "import os,sys;print(os.path.realpath(sys.executable))")
