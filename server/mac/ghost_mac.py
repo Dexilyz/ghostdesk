@@ -22,7 +22,7 @@ from macbg import EV_FILE, GHOST_ALIVE  # noqa: E402
 IDLE_HIDE = 25.0
 CARET_W = 2.5
 CARET_LINGER = 3.0
-HEIGHT = 30
+HEIGHT = 22   # about the size of the system arrow
 PAD = 8
 
 

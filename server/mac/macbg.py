@@ -521,6 +521,25 @@ class MacBG:
                 errs.append(f"{k}: {type(e).__name__}")
         raise RuntimeError("could not activate: " + "; ".join(errs))
 
+    @staticmethod
+    def _park_point(el):
+        """Where Claude's arrow waits while the caret types: off the text. A big text area: the
+        bottom-right corner of its visible part; a one-line field: just under its right end."""
+        r = _rect(el)
+        if not r or r[2] <= 0 or r[3] <= 0:
+            return None
+        par = _ax(el, "AXParent")
+        if par is not None and _ax(par, "AXRole") == "AXScrollArea":
+            v = _rect(par)
+            if v:
+                x0, y0 = max(r[0], v[0]), max(r[1], v[1])
+                x1, y1 = min(r[0] + r[2], v[0] + v[2]), min(r[1] + r[3], v[1] + v[3])
+                if x1 > x0 and y1 > y0:
+                    r = [x0, y0, x1 - x0, y1 - y0]
+        if r[3] > 60:
+            return int(r[0] + r[2] - 30), int(r[1] + r[3] - 26)
+        return int(r[0] + r[2] - min(36, r[2] * 0.2)), int(r[1] + r[3] + 8)
+
     def set_text(self, ref, text, append=False):
         el = self.element(ref)
         if not _settable(el, "AXValue"):
@@ -530,8 +549,12 @@ class MacBG:
             wid = self.ref_win.get(ref)
             extra = {"hwnd": int(wid)} if wid else {}
             x, y = self._caret(el, len(cur)) or self._center(el)
-            # the arrow clicks where typing starts and stays there; the caret turns orange and moves
+            # the arrow clicks where typing starts, then moves aside; the caret turns orange and moves
             self._show(x, y, f"Пишу: {text[:80]}", click=True, wid=wid)
+            park = self._park_point(el)
+            if park:   # the arrow moves out of the way; the orange caret does the writing
+                emit("move", x=park[0], y=park[1], text="", dur=0.55, **extra)
+                self._gpos = park
             step = min(0.06, 4.0 / max(1, len(text)))
             for k in range(0, len(text) + 1):
                 if k:

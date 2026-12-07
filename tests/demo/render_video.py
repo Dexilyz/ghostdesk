@@ -23,6 +23,7 @@ SRC = sys.argv[1]
 OUT_MP4 = sys.argv[2]
 PLATFORM = sys.argv[3] if len(sys.argv) > 3 else "mac"
 MACHINE = "Один Mac." if PLATFORM == "mac" else "Один ПК."
+ARROW = 22 if PLATFORM == "mac" else 21   # Claude's arrow, like the system one (points / px at 100 %)
 TAGLINE = "Всё — в фоне."
 VW, VH, FPS = 1920, 1080, 30
 INTRO, OUTRO = 3.8, 5.0
@@ -365,7 +366,7 @@ def claude_content(wev, t):
         for c in mv:
             if c["kind"] == "click" and 0 <= t - c["t"] < 0.28:
                 press = math.sin(math.pi * (t - c["t"]) / 0.28)
-        ghost_arrow(im, ax_, ay_, 30 * k, press)   # 30 px on screen, at the panel's scale
+        ghost_arrow(im, ax_, ay_, ARROW * k, press)   # as tall as on screen, at the panel's scale
 
     # Claude's caret: solid while typing, blinks for a moment after, then gone
     i = bisect.bisect_right(caret_t, t) - 1

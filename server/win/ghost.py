@@ -93,11 +93,23 @@ def to_bitmap(img):
     return hbmp, w, h
 
 
+def _arrow_px():
+    """As tall as the system arrow (about 20 px at 100 %), scaled with the screen's DPI."""
+    try:
+        dpi = ctypes.windll.user32.GetDpiForSystem()
+    except Exception:
+        dpi = 96
+    return round(21 * dpi / 96)
+
+
+ARROW_PX = _arrow_px()
+
+
 class Ghost:
     def __init__(self):
         self.frames = []  # press amount 0..1 -> bitmap
         for i in range(6):
-            img, hot = render(30, press=i / 5)
+            img, hot = render(ARROW_PX, press=i / 5)
             self.frames.append(to_bitmap(img) + (hot,))
         WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
         self._proc = WNDPROC(lambda h, m, w, l: user32.DefWindowProcW(h, m, w, l))

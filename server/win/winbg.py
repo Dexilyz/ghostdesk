@@ -647,6 +647,21 @@ class WinBG:
         except Exception:
             pass
 
+    @staticmethod
+    def _park_point(el):
+        """Where Claude's arrow waits while the caret types: off the text. A big text area: its
+        bottom-right corner; a one-line field: just under its right end."""
+        try:
+            r = el.CurrentBoundingRectangle
+            w, h = r.right - r.left, r.bottom - r.top
+        except Exception:
+            return None
+        if w <= 0 or h <= 0:
+            return None
+        if h > 80:
+            return int(r.right - 34), int(r.bottom - 30)
+        return int(r.right - min(40, w * 0.2)), int(r.bottom + 10)
+
     def set_text(self, ref, text, append=False):
         el = self.element(ref)
         p = self._pattern(el, P_VALUE, UIA.IUIAutomationValuePattern)
@@ -660,6 +675,10 @@ class WinBG:
                 extra = {"hwnd": int(hwnd)} if (hwnd and not self.desktop) else {}
                 x, y = self._caret(el, None) or self._center(el)
                 self._show(x, y, f"Пишу: {text[:80]}", click=True, hwnd=hwnd)
+                park = self._park_point(el)
+                if park:   # the arrow moves out of the way; the orange caret does the writing
+                    emit("move", x=park[0], y=park[1], text="", dur=0.55, **extra)
+                    self._gpos = park
                 step = min(0.06, 4.0 / max(1, len(text)))
                 for i in range(0, len(text) + 1):
                     if i:
