@@ -28,14 +28,18 @@ jobs:
           done
           system_profiler SPDisplaysDataType | grep -i -E "resolution|retina" || true
       - name: Film the scenario
+        timeout-minutes: 5
         run: |
           OUT=$RUNNER_TEMP/film; mkdir -p $OUT
           ~/gd/venv/bin/python tests/demo/record_mac.py $OUT > $OUT/rec.log 2>&1 &
           sleep 2
-          ~/gd/venv/bin/python tests/demo/demo_mac.py $OUT
+          ~/gd/venv/bin/python -u tests/demo/demo_mac.py $OUT || echo DEMO FAILED
+          screencapture -x $OUT/end_screen.png || true
           touch $OUT/stop; sleep 2; cat $OUT/rec.log
           cat "$HOME/Library/Application Support/GhostDesk/ghost.log" || true
       - name: Render the video
+        if: always()
+        timeout-minutes: 15
         run: ~/gd/venv/bin/python tests/demo/render_video.py $RUNNER_TEMP/film $RUNNER_TEMP/ghostdesk-mac.mp4
       - uses: actions/upload-artifact@v4
         if: always()
@@ -46,3 +50,5 @@ jobs:
             ${{ runner.temp }}/film/events.jsonl
             ${{ runner.temp }}/film/frames/000100.jpg
             ${{ runner.temp }}/film/frames/000300.jpg
+            ${{ runner.temp }}/film/frames/000600.jpg
+            ${{ runner.temp }}/film/end_screen.png

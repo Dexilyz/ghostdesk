@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 import time
+import faulthandler
+faulthandler.dump_traceback_later(150, exit=True)  # if it hangs, show where
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "server", "mac"))
@@ -25,6 +27,7 @@ W, H = fr.size.width, fr.size.height
 
 
 def ev(kind, **kw):
+    print("EV", kind, kw.get("text", ""), flush=True)
     kw.update(kind=kind, t=time.time())
     log.write(json.dumps(kw, ensure_ascii=False) + "\n")
     log.flush()
@@ -35,6 +38,7 @@ def caption(text, focus=None, zoom=1.0):
 
 
 def ax_window(pid, title_part):
+    print("waiting for window", title_part, "pid", pid, flush=True)
     app = AX.AXUIElementCreateApplication(pid)
     for _ in range(40):
         for w in macbg._ax(app, "AXWindows") or []:
@@ -67,6 +71,7 @@ with open(notes, "w") as f:
 subprocess.run(["open", "-a", "TextEdit", notes], check=True)
 time.sleep(3)
 te_pid = pid_of("TextEdit")
+print("TextEdit pid", te_pid, flush=True)
 notes_win = ax_window(te_pid, "Заметки")
 nx, ny, nw, nh = 60, 110, int(W * 0.46), int(H * 0.62)
 place(notes_win, nx, ny, nw, nh)
@@ -77,6 +82,7 @@ subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--n
                 f"--window-position={cx},{cy}", f"--window-size={cw},{ch}"], check=True)
 time.sleep(6)
 chrome_pid = pid_of("Google Chrome")
+print("Chrome pid", chrome_pid, flush=True)
 activate(chrome_pid)
 time.sleep(1.5)
 
