@@ -93,12 +93,20 @@ def claude_camera():
             try:
                 ref = Quartz.CGWindowListCreateImage(Quartz.CGRectNull, Quartz.kCGWindowListOptionIncludingWindow,
                                                      wid, Quartz.kCGWindowImageBoundsIgnoreFraming)
-                rect = window_rect(wid)
-                if ref is not None and rect:
+                rect = window_rect(wid) or view.get("rect")
+                img = None
+                if ref is not None and Quartz.CGImageGetWidth(ref) > 1:
                     w, h = Quartz.CGImageGetWidth(ref), Quartz.CGImageGetHeight(ref)
                     data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(ref))
                     img = Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA",
                                            Quartz.CGImageGetBytesPerRow(ref), 1)
+                else:  # a hidden app's window: the window server still draws it for screencapture -l
+                    subprocess.run(["screencapture", "-x", "-o", f"-l{int(wid)}", "/tmp/gd-demo/cam.png"],
+                                   capture_output=True, timeout=5)
+                    img = Image.open("/tmp/gd-demo/cam.png")
+                    img.load()
+                    w, h = img.size
+                if img is not None and rect:
                     name = f"{n:05d}.jpg"
                     img.convert("RGB").save(os.path.join(OUT, "claude", name), quality=90)
                     with lock:
@@ -159,6 +167,7 @@ hw = [w for w in hidden.list_windows() if "Отч" in w["title"]] or hidden.list
 hwid = hw[0]["hwnd"]
 print("hidden copy on screen:", [w["title"] for w in hidden._windows()
                                  if w["pid"] in hidden.my_pids and w["on_screen"]], flush=True)
+view["rect"] = hidden._win_info(hwid)["rect"]
 view["wid"] = hwid
 ev("claude_win", wid=hwid, label="TextEdit · скрыт от тебя")
 area = hidden.find(hwid, type="AXTextArea")[0]
@@ -177,6 +186,7 @@ time.sleep(2.0)
 
 # ------------------------------------------------------------------ 3. Claude in the user's window behind Chrome
 uw = [w for w in user.list_windows("Заметки") if w["pid"] == te_pid][0]["hwnd"]
+view["rect"] = None
 view["wid"] = uw
 ev("claude_win", wid=uw, label="Твои заметки · за окном Chrome")
 caption("Он дописывает твои заметки. Они за окном Chrome.")

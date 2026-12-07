@@ -166,9 +166,10 @@ def captions_at(t):
     out = []
     for i, c in enumerate(caps):
         nxt = caps[i + 1]["t"] if i + 1 < len(caps) else t_end + 0.2
-        if c["t"] - 0.05 <= t < nxt + 0.35:
-            a_in = ease_out((t - c["t"]) / 0.55)
-            a_out = 1 - ease((t - nxt) / 0.35) if t >= nxt else 1.0
+        start = c["t"] + (0.3 if i else 0.0)              # the old line leaves first, then the new one rises
+        if start <= t < nxt + 0.3:
+            a_in = ease_out((t - start) / 0.6)
+            a_out = 1 - ease((t - nxt) / 0.3) if t >= nxt else 1.0
             out.append((c["text"], a_in * a_out, (1 - a_in) * 22))
     return out
 
@@ -254,48 +255,92 @@ def placeholder(t):
     return im
 
 
+def caret_focus(wid, t):
+    """Where Claude is writing (screen points), smoothed over the last second; None before it starts."""
+    i = bisect.bisect_right(caret_t, t)
+    pts = [c for c in carets[max(0, i - 40):i] if c.get("wid") == wid and t - c["t"] < 1.2]
+    if not pts:
+        pts = [c for c in carets[:i] if c.get("wid") == wid][-1:]
+    if not pts:
+        return None
+    return sum(c["x"] for c in pts) / len(pts), sum(c["y"] + c["h"] / 2 for c in pts) / len(pts)
+
+
+_focus = {}
+
+
 def claude_content(wev, t):
-    """The window Claude works in, on a soft backdrop, with its caret and arrow drawn on top."""
+    """The window Claude works in: first whole, then the camera eases in to the lines being written.
+    Its caret and arrow are drawn on top."""
     if not wev or wev["wid"] not in cby:
         return placeholder(t)
     wid = wev["wid"]
     lst, times = cby[wid], cbt[wid]
     img, f = blended(lst, times, max(t, times[0]), "claude")
     rx, ry, rw, rh = f["rect"]
-    px_per_pt = f["w"] / max(1, rw)
-    d_scale = min(PW * 0.86 / f["w"], PH * 0.84 / f["h"])
-    dw, dh = max(1, round(f["w"] * d_scale)), max(1, round(f["h"] * d_scale))
-    ox, oy = (PW - dw) // 2, (PH - dh) // 2 + 6
+    ppt = f["w"] / max(1, rw)                                  # image pixels per screen point
+    W, H = img.size
+    # wide box: the whole window with a margin
+    bw0 = max(W / 0.88, H / 0.86 * PW / PH)
+    wide = (W / 2 - bw0 / 2, H / 2 - bw0 * PH / PW / 2, bw0)
+    # close box: ~430 pt of the window across, left edge on the text, centred on the caret's line
+    bw1 = min(W, 430 * ppt)
+    bh1 = bw1 * PH / PW
+    fc = caret_focus(wid, t)
+    if fc is None:
+        fy = 90 * ppt
+    else:
+        fy = (fc[1] - ry) * ppt
+    prev = _focus.get(wid, fy)
+    fy = prev + (fy - prev) * 0.12                             # glide, never jump between lines
+    _focus[wid] = fy
+    close = (0.0, min(max(0.0, fy - bh1 * 0.45), max(0.0, H - bh1)), bw1)
+    q = ease((t - wev["t"] - 0.9) / 2.2)
+    bx, by, bw = (a + (b - a) * q for a, b in zip(wide, close))
+    s = PW / bw
     im = Image.new("RGB", (PW, PH), PANEL_BG)
-    im.paste(Image.new("RGB", (dw + 120, dh + 120), (150, 150, 160)), (ox - 60, oy - 60), window_shadow(dw, dh))
-    im.paste(img.resize((dw, dh), Image.LANCZOS), (ox, oy), round_mask(dw, dh, max(6, round(11 * d_scale * px_per_pt))))
+    # visible part of the window
+    vx0, vy0 = max(0.0, bx), max(0.0, by)
+    vx1, vy1 = min(W, bx + bw), min(H, by + bw * PH / PW)
+    if vx1 > vx0 and vy1 > vy0:
+        dw, dh = max(1, round((vx1 - vx0) * s)), max(1, round((vy1 - vy0) * s))
+        ox, oy = round((vx0 - bx) * s), round((vy0 - by) * s)
+        part = img.resize((dw, dh), Image.LANCZOS, box=(vx0, vy0, vx1, vy1))
+        if q < 0.98:
+            r = max(6, round(11 * ppt * s))
+            shadow = Image.new("L", (dw + 120, dh + 120), 0)
+            ImageDraw.Draw(shadow).rounded_rectangle((60, 72, dw + 60, dh + 72), r, fill=round(90 * (1 - q)))
+            im.paste(Image.new("RGB", shadow.size, (150, 150, 160)), (ox - 60, oy - 60),
+                     shadow.filter(ImageFilter.GaussianBlur(20)))
+            im.paste(part, (ox, oy), round_mask(dw, dh, r))
+        else:
+            im.paste(part, (ox, oy))
     d = ImageDraw.Draw(im)
-    k = d_scale * px_per_pt
+    k = ppt * s
 
     def at(x, y):
-        return ox + (x - rx) * k, oy + (y - ry) * k
+        return ((x - rx) * ppt - bx) * s, ((y - ry) * ppt - by) * s
 
     # Claude's arrow: glides to where it clicks, then stays put while the text is typed
     mv = [m for m in moves if m.get("wid") == wid and m["t"] <= t]
     if mv:
         last = mv[-1]
-        prev = mv[-2] if len(mv) > 1 else None
+        prv = mv[-2] if len(mv) > 1 else None
         dur = max(0.05, last.get("dur", 0.3))
         a = ease((t - last["t"]) / dur)
-        x0, y0 = (prev["x"], prev["y"]) if prev else (last["x"] - 40, last["y"] + 30)
+        x0, y0 = (prv["x"], prv["y"]) if prv else (last["x"] + 60, last["y"] + 50)
         gx, gy = x0 + (last["x"] - x0) * a, y0 + (last["y"] - y0) * a
-        clicks = [m for m in mv if m["kind"] == "click" and t - m["t"] < 0.5]
-        for c in clicks:
-            q = (t - c["t"]) / 0.5
+        for c in [m for m in mv if m["kind"] == "click" and t - m["t"] < 0.5]:
+            qq = (t - c["t"]) / 0.5
             cxp, cyp = at(c["x"], c["y"])
-            rr = 6 + 26 * ease_out(q)
-            d.ellipse((cxp - rr, cyp - rr, cxp + rr, cyp + rr), outline=mix((255, 255, 255), ORANGE, 1 - q), width=3)
+            rr = 8 + 34 * ease_out(qq)
+            d.ellipse((cxp - rr, cyp - rr, cxp + rr, cyp + rr), outline=mix(PANEL_BG, ORANGE, 1 - qq), width=3)
         ax_, ay_ = at(gx, gy)
-        mouse_arrow(d, ax_, ay_, 1.05, fill=ORANGE, edge=(255, 255, 255))
+        mouse_arrow(d, ax_, ay_, 1.3, fill=ORANGE, edge=(255, 255, 255))
 
     # Claude's caret: solid while typing, blinks for a moment after, then gone
     i = bisect.bisect_right(caret_t, t) - 1
-    while i >= 0 and carets[i].get("wid") not in (wid, None):
+    while i >= 0 and carets[i].get("wid") != wid:
         i -= 1
     if i >= 0 and t - carets[i]["t"] < 3.0:
         c = carets[i]
@@ -303,15 +348,14 @@ def claude_content(wev, t):
         if idle < 0.5 or (idle - 0.5) % 1.06 < 0.53:
             x, y = at(c["x"], c["y"])
             h = c["h"] * k
-            w = max(3, round(2.6 * k))
+            w = max(3, round(1.6 * k))
             d.rounded_rectangle((x - w / 2, y, x + w / 2, y + h), w / 2, fill=ORANGE_DEEP)
     return im
-
 
 def claude_panel(t):
     cur, prev, k = win_at(t)
     seg = cur["t"] if cur else t_start
-    z = 1.0 + 0.035 * ease((t - seg) / 9.0)            # slow push-in on every window
+    z = 1.0 + 0.02 * ease((t - seg - 3.0) / 9.0)       # a slow drift on top of the push-in
     now = claude_content(cur, t)
     if k < 1 and prev is not None:
         now = Image.blend(claude_content(prev, t), now, k)
@@ -331,9 +375,9 @@ def body(t):
     d = ImageDraw.Draw(im)
     # what Claude is looking at, top right above its panel
     if cur:
-        text(d, (PX_R + PW - 4, PY - 44), cur["label"], F_SIDE, GREY, k, anchor="rm")
+        text(d, (PX_R + PW - 4, PY - 44), cur["label"], F_SIDE, GREY, ease(k * 2 - 1) if prev else k, anchor="rm")
     if prev and k < 1:
-        text(d, (PX_R + PW - 4, PY - 44), prev["label"], F_SIDE, GREY, 1 - k, anchor="rm")
+        text(d, (PX_R + PW - 4, PY - 44), prev["label"], F_SIDE, GREY, 1 - ease(k * 2), anchor="rm")
     for s, a, rise in captions_at(t):
         text(d, (VW / 2, PY + PH + 150 + rise), s, F_CAP, INK, a)
     return im

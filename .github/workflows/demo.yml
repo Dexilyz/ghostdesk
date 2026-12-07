@@ -59,6 +59,9 @@ jobs:
           path: |
             ${{ runner.temp }}/ghostdesk-mac.mp4
             ${{ runner.temp }}/film/events.jsonl
+            ${{ runner.temp }}/film/claude.jsonl
+            ${{ runner.temp }}/film/ghost_events.jsonl
+            ${{ runner.temp }}/film/claude/00040.jpg
             ${{ runner.temp }}/film/frames/000100.jpg
             ${{ runner.temp }}/film/frames/000300.jpg
             ${{ runner.temp }}/film/frames/000600.jpg
