@@ -27,6 +27,17 @@ jobs:
             done
           done
           system_profiler SPDisplaysDataType | grep -i -E "resolution|retina" || true
+      - name: Prepare the Mac (Chrome quarantine, screen size, wallpaper)
+        run: |
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app" || true
+          brew install jakehilborn/jakehilborn/displayplacer >/dev/null 2>&1 || true
+          displayplacer list | tail -n 40 || true
+          ID=$(displayplacer list | awk '/Persistent screen id/{print $4; exit}')
+          for R in 1920x1080 1680x1050 1600x900 1440x900 1280x800; do
+            if displayplacer list | grep -q "res:$R "; then displayplacer "id:$ID res:$R scaling:off" && break; fi
+          done
+          sleep 2; system_profiler SPDisplaysDataType | grep -i resolution || true
+          ~/gd/venv/bin/python tests/demo/wallpaper.py
       - name: Film the scenario
         timeout-minutes: 5
         run: |
