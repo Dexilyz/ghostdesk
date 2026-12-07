@@ -209,8 +209,14 @@ class MacBG:
         return best, info
 
     # ---------------- launch / window actions ----------------
+    @staticmethod
+    def _pids():
+        # NSWorkspace.runningApplications only refreshes inside a Cocoa run loop; ps is always current
+        out = subprocess.run(["ps", "-axo", "pid="], capture_output=True, text=True).stdout
+        return {int(x) for x in out.split()}
+
     def launch(self, target, args="", no_focus=True, cwd=None):
-        before = {a.processIdentifier() for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications()}
+        before = self._pids()
         cmd = ["open", "-g"]
         if self.desktop:
             cmd += ["-j", "-n"]          # hidden, own instance
@@ -222,14 +228,17 @@ class MacBG:
             cmd += ["--args"] + args.split()
         subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
         for _ in range(40):
-            now = {a.processIdentifier(): a for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications()}
-            new = [p for p in now if p not in before]
-            if new:
-                for p in new:
+            apps = []
+            for p in self._pids() - before:
+                a = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(p)
+                if a is not None and a.activationPolicy() != AppKit.NSApplicationActivationPolicyProhibited:
+                    apps.append(a)
+            if apps:
+                for a in apps:
                     if self.desktop:
-                        self.my_pids.add(p)
-                        now[p].hide()
-                return f"launched pid {new[0]}" + (" (hidden)" if self.desktop else "")
+                        self.my_pids.add(a.processIdentifier())
+                        a.hide()
+                return f"launched pid {apps[0].processIdentifier()}" + (" (hidden)" if self.desktop else "")
             time.sleep(0.25)
         return "launched (already running: it went to the background, no focus taken)"
 
