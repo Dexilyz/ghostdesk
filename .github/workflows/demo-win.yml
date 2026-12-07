@@ -16,12 +16,18 @@ jobs:
           $env:GHOSTDESK_DATA = "$env:RUNNER_TEMP\gd"
           python -c "import sys; sys.path.insert(0, 'server'); import launcher; launcher.install(); print('ready', launcher.env_ready())"
           & "$env:RUNNER_TEMP\gd\venv\Scripts\pip.exe" install -q imageio-ffmpeg
+      - name: Install Claude Code
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude --version
       - name: Prepare the PC (screen size, wallpaper)
         run: |
           & "$env:RUNNER_TEMP\gd\venv\Scripts\python.exe" tests/demo/prepare_win.py
           Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Name, MainWindowTitle | Format-Table -AutoSize
       - name: Film the scenario
-        timeout-minutes: 6
+        timeout-minutes: 12
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           $py = "$env:RUNNER_TEMP\gd\venv\Scripts\python.exe"
           $out = "$env:RUNNER_TEMP\film"; New-Item -ItemType Directory -Force $out | Out-Null
@@ -50,3 +56,5 @@ jobs:
             ${{ runner.temp }}/film/claude/00040.jpg
             ${{ runner.temp }}/film/frames/000100.jpg
             ${{ runner.temp }}/film/frames/000600.jpg
+            ${{ runner.temp }}/film/frames/001000.jpg
+            ${{ runner.temp }}/film/frames/001600.jpg

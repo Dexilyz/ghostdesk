@@ -2,15 +2,17 @@
   - the whole screen, as the user sees it (record_win.py, separate process),
   - Claude's own view: a live picture of the window Claude is working in, even when that window
     is on Claude's hidden desktop or covered by Chrome (thread below, OUT/claude + claude.jsonl).
-The "user" watches a stream in Chrome while Claude works:
-  1. in its own Notepad, started on the hidden desktop (nothing appears on the user's screen),
-  2. in the user's notes window behind Chrome (orange caret, letter by letter, mouse untouched),
-  3. the user switches to the notes and watches, then goes back to the stream."""
+A real Claude Code (in a console on the left) does the work through GhostDesk; the "user" types the
+task like a person, watches a stream full screen, peeks at the notes while Claude writes there, goes
+back. The scenario reacts to what Claude really does (GhostDesk's event log), nothing is staged:
+  1. Claude writes a report in its own Notepad on the hidden desktop (nothing on the user's screen),
+  2. then adds six items to the user's notes behind Chrome (orange caret, mouse untouched)."""
 import ctypes
 import ctypes.wintypes as wt
 import faulthandler
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -170,31 +172,115 @@ def claude_camera():
         time.sleep(max(0.0, 1 / 24 - (time.time() - t0)))
 
 
-def type_hidden(el, wid, text, per_char=0.085, at_char=None):
-    p = hidden._pattern(el, winbg.P_VALUE, winbg.UIA.IUIAutomationValuePattern)
-    cur = p.CurrentValue or ""
-    for k in range(0, len(text) + 1):
-        if k:
-            p.SetValue(cur + text[:k])
-        b = hidden._caret_box(el, None)
-        if b:
-            ev("claude_caret", wid=wid, x=b[0], y=b[1], h=b[2])
-        if at_char and k == at_char[0]:
-            caption(at_char[1])
-        time.sleep(per_char)
+# ------------------------------------------------------------------ a person's keyboard
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wt.WORD), ("wScan", wt.WORD), ("dwFlags", wt.DWORD), ("time", wt.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wt.DWORD), ("ki", KEYBDINPUT), ("pad", ctypes.c_ubyte * 8)]
+
+
+def _send(vk=0, scan=0, flags=0):
+    for up in (0, 2):
+        i = INPUT(1, KEYBDINPUT(vk, scan, flags | up, 0, 0))
+        ctypes.windll.user32.SendInput(1, ctypes.byref(i), ctypes.sizeof(INPUT))
+        time.sleep(0.012)
+
+
+def human_type(text, typo_at=None):
+    """Types like a person: uneven speed, short stops after words and commas, one typo fixed."""
+    rnd = random.Random(7)
+    for i, ch in enumerate(text):
+        if typo_at is not None and i == typo_at:
+            _send(scan=ord("ф"), flags=4)          # a wrong key, noticed, erased
+            time.sleep(0.32)
+            _send(vk=0x08)
+            time.sleep(0.18)
+        _send(scan=ord(ch), flags=4)              # KEYEVENTF_UNICODE
+        d = min(0.32, max(0.045, rnd.gauss(0.095, 0.035)))
+        if ch == " ":
+            d += rnd.uniform(0.02, 0.12)
+        if ch in ",.:":
+            d += rnd.uniform(0.25, 0.5)
+        time.sleep(d)
+
+
+# ------------------------------------------------------------------ what Claude is doing (GhostDesk's own log)
+ghost_pos = {"n": 0}
+claude = {"notes_clicks": 0, "notes_first": None, "last_notes": 0.0}
+
+
+def poll_ghost():
+    """New GhostDesk events since the last call; counts Claude's typing steps in the user's notes."""
+    try:
+        with open(winbg.EV_FILE, "r", encoding="utf-8") as f:
+            f.seek(ghost_pos["n"])
+            data = f.read()
+            ghost_pos["n"] = f.tell()
+    except FileNotFoundError:
+        return
+    for line in data.splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("hwnd") == notes_win:
+            claude["last_notes"] = time.time()
+            if claude["notes_first"] is None:
+                claude["notes_first"] = time.time()
+            if e.get("kind") == "click":
+                claude["notes_clicks"] += 1
+                print("Claude types into the notes:", claude["notes_clicks"], flush=True)
+
+
+def wait_until(cond, timeout, label):
+    end = time.time() + timeout
+    while time.time() < end:
+        poll_ghost()
+        if cond():
+            return True
+        time.sleep(0.1)
+    print("TIMEOUT waiting for", label, flush=True)
+    return False
+
+
+def hidden_caret_watch(wid):
+    """Claude's caret in its hidden Notepad (GhostDesk shows that one only in its viewer)."""
+    el = None
+    while not view["stop"] and view["wid"] == wid:
+        try:
+            if el is None:
+                found = hidden.find(wid, type="Document") or hidden.find(wid, type="Edit")
+                el = hidden.element(found[0]["ref"]) if found else None
+            if el is not None:
+                b = hidden._caret_box(el, None)
+                if b:
+                    ev("claude_caret", wid=wid, x=b[0], y=b[1], h=b[2])
+        except Exception as e:  # noqa: BLE001
+            print("hidden caret:", repr(e), flush=True)
+            el = None
+            time.sleep(0.4)
+        time.sleep(0.06)
 
 
 # ------------------------------------------------------------------ the user's own setup
-os.makedirs(r"C:\gd-demo", exist_ok=True)
+os.makedirs(r"C:\gd-demo\work", exist_ok=True)
 notes = r"C:\gd-demo\Заметки.txt"
 with open(notes, "w", encoding="utf-8-sig", newline="") as f:
     f.write("Список на выходные\r\n\r\n- купить молоко")
+open(r"C:\gd-demo\Отчёт.txt", "w", encoding="utf-8-sig").close()
+
+# layout: Claude Code on the left, the stream on the right, the notes behind the stream
+kx, ky, kw, kh = 24, int(H * 0.30), int(W * 0.345), int(H * 0.62)
+cx, cy, cw, ch = int(W * 0.375), 64, int(W * 0.605), int(H * 0.84)
+nx, ny, nw, nh = 24, 40, int(W * 0.52), int(H * 0.62)
+
 subprocess.Popen(["notepad.exe", notes])
 notes_win = wait_window("Заметки")
-nx, ny, nw, nh = 60, 110, int(W * 0.46), int(H * 0.62)
 place(notes_win, nx, ny, nw, nh)
 
-cx, cy, cw, ch = int(W * 0.30), 70, int(W * 0.66), int(H * 0.80)
 chrome = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 os.makedirs(r"C:\gd-demo\chrome\Default", exist_ok=True)
 with open(r"C:\gd-demo\chrome\Default\Preferences", "w") as f:
@@ -205,117 +291,132 @@ subprocess.Popen([chrome, "--no-first-run", "--no-default-browser-check", r"--us
                   "--disable-features=Translate,TranslateUI", "--disable-translate", "--lang=ru",
                   f"--app={page}", f"--window-position={cx},{cy}", f"--window-size={cw},{ch}"])
 chrome_win = wait_window("Lo-fi", cls="Chrome_WidgetWin_1")
-time.sleep(4)
+time.sleep(3)
 place(chrome_win, cx, cy, cw, ch)
 
-# the user's Claude chat, at the left, where they will type the task
-kx, ky, kw, kh = 40, int(H * 0.34), int(W * 0.24), int(H * 0.52)
-os.makedirs(r"C:\gd-demo\chat\Default", exist_ok=True)
-shutil.copy(r"C:\gd-demo\chrome\Default\Preferences", r"C:\gd-demo\chat\Default\Preferences")
-chat = "file:///" + os.path.join(HERE, "chat.html").replace("\\", "/")
-subprocess.Popen([chrome, "--no-first-run", "--no-default-browser-check", r"--user-data-dir=C:\gd-demo\chat",
-                  "--disable-features=Translate,TranslateUI", "--lang=ru",
-                  f"--app={chat}", f"--window-position={kx},{ky}", f"--window-size={kw},{kh}"])
-chat_win = wait_window("Claude", cls="Chrome_WidgetWin_1")
-time.sleep(3)
-place(chat_win, kx, ky, kw, kh)
+# the real Claude Code, allowed nothing but GhostDesk, with the filming instructions
+work = r"C:\gd-demo\work"
+with open(os.path.join(work, "mcp.json"), "w", encoding="utf-8") as f:
+    json.dump({"mcpServers": {"ghostdesk": {"command": sys.executable,
+                                            "args": [os.path.join(ROOT, "server", "main.py")],
+                                            "env": {"GHOSTDESK_BUTTON": "0"}}}}, f)
+shutil.copy(os.path.join(HERE, "claude_rules.md"), os.path.join(work, "rules.md"))
+cfg_path = os.path.join(os.path.expanduser("~"), ".claude.json")
+cfg = json.load(open(cfg_path, encoding="utf-8")) if os.path.exists(cfg_path) else {}
+cfg.update(hasCompletedOnboarding=True, theme="dark", numStartups=3, hasSeenTasksHint=True)
+proj = {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True, "allowedTools": []}
+cfg.setdefault("projects", {}).update({work.replace("\\", "/"): proj, work: proj})
+json.dump(cfg, open(cfg_path, "w", encoding="utf-8"))
+
+consoles_before = set(top_windows())
+cmdline = ('title Claude Code & claude --model sonnet --tools "" --mcp-config mcp.json --strict-mcp-config '
+           '--allowedTools mcp__ghostdesk --permission-mode dontAsk --append-system-prompt-file rules.md')
+subprocess.Popen(["cmd.exe", "/k", cmdline], cwd=work, creationflags=subprocess.CREATE_NEW_CONSOLE)
+term_win = None
+for _ in range(80):
+    new = [h for h in top_windows() if h not in consoles_before and win32gui.GetClassName(h) in
+           ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS")]
+    if new:
+        term_win = new[0]
+        break
+    time.sleep(0.25)
+print("Claude Code window:", term_win, win32gui.GetClassName(term_win) if term_win else None, flush=True)
+place(term_win, kx, ky, kw, kh)
+time.sleep(12)                                   # Claude Code starts and connects GhostDesk
+place(term_win, kx, ky, kw, kh)
 activate(chrome_win)
 time.sleep(1.0)
-win32api.SetCursorPos((int(cx + cw * 0.55), int(cy + ch * 0.45)))   # the user's mouse rests on the player
+win32api.SetCursorPos((int(cx + cw * 0.55), int(cy + ch * 0.45)))
 
 print(winbg.start_ghost(wait=10), flush=True)
 ghost_offset = os.path.getsize(winbg.EV_FILE) if os.path.exists(winbg.EV_FILE) else 0
+ghost_pos["n"] = ghost_offset
 threading.Thread(target=claude_camera, daemon=True).start()
 time.sleep(1)
 
-# ------------------------------------------------------------------ 1. the user watches a stream
+# ------------------------------------------------------------------ 1. the person gives Claude the task
 ev("start")
-caption("Ты смотришь эфир.")
+caption("Вечер. Эфир, заметки и Claude Code слева.")
 time.sleep(3.0)
-
-# ------------------------------------------------------------------ 1b. the user gives Claude the task in the chat
-chat_c = [kx + kw * 0.5, ky + kh * 0.55]
-caption("Ты пишешь Claude задачу.", focus=chat_c, zoom=1.9)
-user_click_at(kx + kw * 0.5, ky + kh - 40)     # the person clicks into the message box and types
-activate(chat_win)
-time.sleep(5.9)
+caption("Пишешь Claude задачу. Обычными словами.")
+user_click_at(kx + kw * 0.5, ky + kh * 0.6)
+activate(term_win)
+time.sleep(0.6)
+human_type("Сделай отчёт за неделю в отдельном блокноте и допиши мне в заметки дела на выходные: "
+           "посылка, бабушка, стоматолог, подарок Лене, интернет, книга в библиотеку. Я пока посмотрю эфир",
+           typo_at=31)
+time.sleep(0.5)
+_send(vk=0x0D)
 ev("task")
-caption("Claude отвечает — и уходит работать в фон.", focus=chat_c, zoom=1.9)
-time.sleep(2.9)
-caption("А ты — обратно к эфиру.")
-user_click_at(cx + cw * 0.5, cy + 14)  # back to the stream
+time.sleep(1.2)
+
+# ------------------------------------------------------------------ 2. back to the stream, full screen
+caption("И возвращаешься к эфиру.")
+user_click_at(cx + cw * 0.5, cy + 14)
 activate(chrome_win)
 time.sleep(0.5)
-caption("И разворачиваешь эфир на весь экран.")
 user_click_at(*fs_button())
 time.sleep(0.8)
 glide_mouse(W * 0.55, H * 0.45, 0.7)
-time.sleep(1.2)
 
-# ------------------------------------------------------------------ 2. Claude's own hidden Notepad
-caption("Claude открывает Блокнот. Только для себя.")
-report = r"C:\gd-demo\Отчёт.txt"
-open(report, "w", encoding="utf-8-sig").close()
-print(hidden.launch(report), flush=True)
-hw = None
-for _ in range(60):
+# ------------------------------------------------------------------ 3. Claude's own Notepad, hidden
+hwid = None
+end = time.time() + 120
+while time.time() < end and not hwid:
+    poll_ghost()
     hw = [w for w in hidden.list_windows() if "Отч" in w["title"]]
-    if hw:
-        break
-    time.sleep(0.25)
-hwid = hw[0]["hwnd"]
-print("hidden Notepad on the user's screen:", bool(top_windows(title="Отч")), flush=True)
-view.update(wid=hwid, hidden=True)
-ev("claude_win", wid=hwid, label="Блокнот · скрыт от тебя")
-area = (hidden.find(hwid, type="Edit") or hidden.find(hwid, type="Document"))[0]
-el = hidden.element(area["ref"])
-time.sleep(0.8)
-type_hidden(el, hwid, "Отчёт за неделю\r\n\r\nПродажи: 1 240 шт. (+12%)\r\nНовые клиенты: 38\r\n"
-                      "Возвраты: 2\r\nИтог: неделя лучше прошлой\r\n",
-            at_char=(40, "На твоём экране — ничего нового."))
-time.sleep(2.0)
+    hwid = hw[0]["hwnd"] if hw else None
+    time.sleep(0.2)
+print("hidden Notepad:", hwid, "on the user's screen:", bool(top_windows(title="Отч")), flush=True)
+if hwid:
+    view.update(wid=hwid, hidden=True)
+    ev("claude_win", wid=hwid, label="Блокнот Claude · скрыт от тебя")
+    threading.Thread(target=hidden_caret_watch, args=(hwid,), daemon=True).start()
+    caption("Отчёт Claude пишет в своём Блокноте. На твоём экране его нет.")
 
-# ------------------------------------------------------------------ 3. Claude in the user's window behind Chrome
+# ------------------------------------------------------------------ 4. Claude in the user's notes, behind the stream
+wait_until(lambda: claude["notes_first"] is not None, 150, "Claude in the notes")
 view.update(wid=notes_win, hidden=False)
-ev("claude_win", wid=notes_win, label="Твои заметки · за окном Chrome")
-caption("Он дописывает твои заметки. Они за окном Chrome.")
-time.sleep(1.4)
-ua = (user.find(notes_win, type="Edit") or user.find(notes_win, type="Document"))[0]
-report_front("before Claude types behind Chrome")
-threading.Timer(1.6, report_front, args=("while Claude types",)).start()
-user.set_text(ua["ref"], "\r\n- забрать посылку\r\n- позвонить бабушке", append=True)
-report_front("after Claude typed behind Chrome")
-caption("Оранжевая каретка — это пишет Claude. Твоя мышь на месте.",
-        focus=[W * 0.55, H * 0.45], zoom=1.35)
-time.sleep(3.2)
+ev("claude_win", wid=notes_win, label="Твои заметки · под эфиром")
+caption("Теперь твои заметки. Они под эфиром, и там и остаются.")
+threading.Timer(1.5, report_front, args=("Claude types behind the stream",)).start()
+wait_until(lambda: claude["notes_clicks"] >= 2, 60, "second item")
+time.sleep(1.0)
 
-# ------------------------------------------------------------------ 4. the user switches to the notes
-caption("Свернёшь эфир — и переключишься на заметки.")
+# ------------------------------------------------------------------ 5. the person peeks, Claude goes on
+caption("Захотел посмотреть — свернул эфир и открыл заметки.")
 user_click_at(*fs_button(full=True))
 time.sleep(0.8)
-user_click_at(nx + nw * 0.5, ny + 14)          # the person clicks the notes' title bar
-caption("Видно, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
-time.sleep(1.2)
-threading.Timer(1.2, report_front, args=("the person watches Claude type",)).start()
-user.set_text(ua["ref"], "\r\n- записаться к стоматологу", append=True)
-time.sleep(2.6)
-
-# ------------------------------------------------------------------ 5. back to the stream
-caption("Вернулся к эфиру. Claude продолжает.")
-user_click_at(cx + cw * 0.5, cy + 14)          # and back to the stream
+user_click_at(nx + nw * 0.3, ny + 14)
+time.sleep(0.6)
+caption("Он пишет прямо при тебе. Мышь у тебя.")
+threading.Timer(1.5, report_front, args=("the person watches Claude type",)).start()
+wait_until(lambda: claude["notes_clicks"] >= 4, 60, "fourth item")
+time.sleep(1.5)
+caption("Вернулся к эфиру. Claude не остановился.")
+user_click_at(cx + cw * 0.5, cy + 14)
 time.sleep(0.4)
-user_click_at(*fs_button())                     # and full screen again
+user_click_at(*fs_button())
 time.sleep(0.8)
 glide_mouse(W * 0.55, H * 0.45, 0.6)
-time.sleep(0.4)
 report_front("back on the stream")
-user.set_text(ua["ref"], "\r\n\r\nГотово: 4 дела в списке", append=True)
-time.sleep(2.6)
-caption("Claude — в фоне. Ты — на переднем плане.")
-time.sleep(3.8)
+
+# ------------------------------------------------------------------ 6. done: a look at Claude's answer
+wait_until(lambda: claude["notes_clicks"] >= 6, 90, "the last item")
+wait_until(lambda: time.time() - claude["last_notes"] > 5, 30, "Claude's answer")
+caption("Готово. Глянул ответ — и обратно к эфиру.")
+user_click_at(*fs_button(full=True))
+time.sleep(4.0)
+caption("Всё это время мышь и клавиатура были у тебя.")
+time.sleep(3.5)
 ev("end")
 view["stop"] = True
 time.sleep(0.3)
+print("notes now:", open(notes, encoding="utf-8-sig").read() if os.path.exists(notes) else "?", flush=True)
+try:
+    print("notes window text:", user.read_text(window=str(notes_win))[:400], flush=True)
+except Exception as e:  # noqa: BLE001
+    print("notes read:", e, flush=True)
 
 with open(winbg.EV_FILE, "rb") as f:
     f.seek(ghost_offset)
