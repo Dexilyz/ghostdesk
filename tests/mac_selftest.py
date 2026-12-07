@@ -60,7 +60,11 @@ if win:
         png, scale, size = b.snapshot(win)
         with open(os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "textedit.png"), "wb") as f:
             f.write(png)
-        check("window picture", len(png) > 2000, f"{len(png)} bytes, {size}")
+        import io
+        from PIL import Image
+        g = Image.open(io.BytesIO(png)).convert("L")
+        lit = sum(1 for v in g.getdata() if v > 12) / (g.width * g.height)
+        check("window picture shows the window", lit > 0.5, f"{lit:.0%} not black, {size}")
     except Exception as e:  # noqa: BLE001
         check("no exceptions", False, repr(e))
 
