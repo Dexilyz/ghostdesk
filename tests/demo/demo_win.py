@@ -18,6 +18,7 @@ import threading
 import time
 
 faulthandler.dump_traceback_later(240, exit=True)
+sys.stdout.reconfigure(encoding="utf-8")
 
 os.environ["GHOSTDESK_BUTTON"] = "0"           # no taskbar button on the film machine
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
