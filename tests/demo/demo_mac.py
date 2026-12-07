@@ -91,8 +91,18 @@ def activate(pid):
         AppKit.NSApplicationActivateIgnoringOtherApps)
 
 
+_vf = AppKit.NSScreen.mainScreen().visibleFrame()
+FILL = [int(_vf.origin.x), int(H - _vf.origin.y - _vf.size.height), int(_vf.size.width), int(_vf.size.height)]
+
+
 def fs_button(full=False):
-    return (W - 50, H - 43) if full else (cx + cw - 50, cy + ch - 43)
+    x, y, w, h = FILL if full else (cx, cy, cw, ch)
+    return x + w - 50, y + h - 43
+
+
+def stream_fill(full):
+    """The player's full-screen button: the stream fills the whole screen (same desktop, menu bar and Dock stay)."""
+    place(stream_ax, *(FILL if full else (cx, cy, cw, ch)))
 
 
 # ------------------------------------------------------------------ Claude's camera
@@ -182,14 +192,12 @@ with open("/tmp/gd-demo/chrome/Default/Preferences", "w") as f:
                "browser": {"has_seen_welcome_page": True}}, f)
 subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--no-default-browser-check",
                 "--user-data-dir=/tmp/gd-demo/chrome", "--disable-features=Translate,TranslateUI",
-                "--disable-translate", "--lang=ru", f"--app=file://{HERE}/page.html",
+                "--disable-translate", "--lang=ru", f"--app=file://{HERE}/page.html#fill",
                 f"--window-position={cx},{cy}", f"--window-size={cw},{ch}"], check=True)
 time.sleep(6)
 chrome_pid = pid_of("Google Chrome")
-try:
-    place(ax_window(chrome_pid, "Lo-fi"), cx, cy, cw, ch)
-except Exception as e:  # noqa: BLE001
-    print("stream place:", e, flush=True)
+stream_ax = ax_window(chrome_pid, "Lo-fi")
+place(stream_ax, cx, cy, cw, ch)
 
 # the user's Claude chat, at the left, where they will type the task
 kx, ky, kw, kh = 40, int(H * 0.34), int(W * 0.24), int(H * 0.52)
@@ -241,7 +249,8 @@ activate(chrome_pid)
 time.sleep(0.5)
 caption("И разворачиваешь эфир на весь экран.")
 user_click_at(*fs_button())
-time.sleep(1.6)
+stream_fill(True)
+time.sleep(0.8)
 glide_mouse(W * 0.55, H * 0.45, 0.7)
 time.sleep(1.2)
 
@@ -290,6 +299,7 @@ time.sleep(3.2)
 # ------------------------------------------------------------------ 4. the user switches to the notes
 caption("Свернёшь эфир — и переключишься на заметки.")
 user_click_at(*fs_button(full=True))
+stream_fill(False)
 time.sleep(1.6)
 user_click_at(nx + nw * 0.5, ny + 12)          # the person clicks the notes' title bar
 activate(te_pid)
@@ -304,7 +314,8 @@ user_click_at(cx + cw * 0.5, cy + 12)          # and back to the stream
 activate(chrome_pid)
 time.sleep(0.4)
 user_click_at(*fs_button())                     # and full screen again
-time.sleep(1.6)
+stream_fill(True)
+time.sleep(0.8)
 glide_mouse(W * 0.55, H * 0.45, 0.6)
 time.sleep(1.2)
 user.set_text(ua["ref"], "Готово: 4 дела в списке\n", append=True)

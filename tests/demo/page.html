@@ -33,7 +33,7 @@ html,body{margin:0;height:100%;background:#0f0f10;font-family:-apple-system,Helv
 <div class="bars"><i style="animation-delay:-.2s"></i><i style="animation-delay:-.5s"></i><i style="animation-delay:-.1s"></i><i style="animation-delay:-.7s"></i><i style="animation-delay:-.3s"></i><i style="animation-delay:-.9s"></i><i style="animation-delay:-.4s"></i></div></div>
 <div class="ctrl"><div class="play"></div><div class="time" id="t">12:04</div><div class="track"><div class="fill"></div></div><div class="time">1:04:00</div><div class="fs" id="fs"><i></i><i></i><i></i><i></i></div></div>
 <script>let s=724;setInterval(()=>{s++;document.getElementById('t').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},1000)
-function fsToggle(){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
+function fsToggle(){if(location.hash=='#fill')return;document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
 document.getElementById('fs').addEventListener('click',fsToggle);
 document.querySelector('.stage').addEventListener('dblclick',fsToggle);
 </script>
