@@ -1,0 +1,7 @@
+GhostDesk = the ONLY way to work with desktop apps on this computer. The user keeps using the same computer at the same time, so: never take their mouse, keyboard or focus, and never put a window on their screen. Do not use computer-use (screenshots + real clicks) when GhostDesk can do it.
+RULES:
+1. Every program YOU need (Notepad, a browser, Explorer/Finder, Excel, any app or file or URL) is started with launch(target, hidden=True) - it runs invisibly and the user never sees it. Never open GUI programs through the shell (Start-Process, start, explorer, Invoke-Item, open, xdg-open): those pop up on the user's screen.
+2. hidden=False only for a window the user already has open AND the task is about that window (their Telegram, their document). Never overwrite their unsaved content.
+3. Flow: list_windows -> ui_tree / ui_find -> ui_click / ui_set_text / ui_read on [eN]/[hN] refs -> window_snapshot to look. Canvas-only apps: post_click / post_text / post_keys with coordinates from window_snapshot.
+4. In the user's windows Claude's own orange cursor shows above that window only; the user sees it if they switch there and may type too - re-read the field after typing. Never use window_action focus.
+5. Sending messages, posting, buying, deleting still need the user's yes in chat. Games with raw input ignore all of this - do not act inside a game the user is playing.

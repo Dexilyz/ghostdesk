@@ -1,0 +1,742 @@
+[
+ {
+  "name": "list_windows",
+  "description": "Top-level windows: id (hwnd), title, process, minimized. filter = part of title or process name.\nhidden=True lists Claude's own hidden programs.",
+  "inputSchema": {
+   "properties": {
+    "filter": {
+     "default": "",
+     "title": "Filter",
+     "type": "string"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "title": "list_windowsArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "list_windowsOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "launch",
+  "description": "Start a program, file or URL. ALWAYS keep hidden=True (default): it runs invisibly and the user\nnever sees it. target = exe path or name on PATH (Windows), app name or path (macOS), or a file /\nURL. hidden=False starts it on the user's screen without focus - only when the user asked for that.",
+  "inputSchema": {
+   "properties": {
+    "target": {
+     "title": "Target",
+     "type": "string"
+    },
+    "args": {
+     "default": "",
+     "title": "Args",
+     "type": "string"
+    },
+    "hidden": {
+     "default": true,
+     "title": "Hidden",
+     "type": "boolean"
+    },
+    "cwd": {
+     "default": "",
+     "title": "Cwd",
+     "type": "string"
+    }
+   },
+   "required": [
+    "target"
+   ],
+   "title": "launchArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "launchOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_tree",
+  "description": "Accessibility tree of a window (or the subtree under root_ref). Lines have a ref like [e12]/[h12],\ncontrol type, name, value, rect (screen x,y,w,h) and 'can' = invoke/toggle/select/expand/value/text/\nscroll/range.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "default": "",
+     "title": "Window",
+     "type": "string"
+    },
+    "depth": {
+     "default": 6,
+     "title": "Depth",
+     "type": "integer"
+    },
+    "max_nodes": {
+     "default": 400,
+     "title": "Max Nodes",
+     "type": "integer"
+    },
+    "only_interactive": {
+     "default": false,
+     "title": "Only Interactive",
+     "type": "boolean"
+    },
+    "root_ref": {
+     "default": "",
+     "title": "Root Ref",
+     "type": "string"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "title": "ui_treeArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_treeOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_find",
+  "description": "Search all descendants by name/value substring, control type (Button, Edit, ListItem, MenuItem,\nDocument...) or automation id. Returns refs.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "default": "",
+     "title": "Window",
+     "type": "string"
+    },
+    "name": {
+     "default": "",
+     "title": "Name",
+     "type": "string"
+    },
+    "type": {
+     "default": "",
+     "title": "Type",
+     "type": "string"
+    },
+    "automation_id": {
+     "default": "",
+     "title": "Automation Id",
+     "type": "string"
+    },
+    "root_ref": {
+     "default": "",
+     "title": "Root Ref",
+     "type": "string"
+    },
+    "limit": {
+     "default": 30,
+     "title": "Limit",
+     "type": "integer"
+    },
+    "exact": {
+     "default": false,
+     "title": "Exact",
+     "type": "boolean"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "title": "ui_findArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_findOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_click",
+  "description": "Activate an element through its own API, no cursor.\nhow: auto | invoke | toggle | select | expand | default | post.",
+  "inputSchema": {
+   "properties": {
+    "ref": {
+     "title": "Ref",
+     "type": "string"
+    },
+    "how": {
+     "default": "auto",
+     "title": "How",
+     "type": "string"
+    }
+   },
+   "required": [
+    "ref"
+   ],
+   "title": "ui_clickArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_clickOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_set_text",
+  "description": "Put text into an edit/field without the keyboard (replaces unless append).",
+  "inputSchema": {
+   "properties": {
+    "ref": {
+     "title": "Ref",
+     "type": "string"
+    },
+    "text": {
+     "title": "Text",
+     "type": "string"
+    },
+    "append": {
+     "default": false,
+     "title": "Append",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "ref",
+    "text"
+   ],
+   "title": "ui_set_textArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_set_textOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_read",
+  "description": "Read text of one element (ref) or all text of a whole window.",
+  "inputSchema": {
+   "properties": {
+    "ref": {
+     "default": "",
+     "title": "Ref",
+     "type": "string"
+    },
+    "window": {
+     "default": "",
+     "title": "Window",
+     "type": "string"
+    },
+    "max_chars": {
+     "default": 20000,
+     "title": "Max Chars",
+     "type": "integer"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "title": "ui_readArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_readOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_scroll",
+  "description": "Scroll a scrollable element (down|up|left|right|page_down|page_up) or scroll an item into view.",
+  "inputSchema": {
+   "properties": {
+    "ref": {
+     "title": "Ref",
+     "type": "string"
+    },
+    "direction": {
+     "default": "down",
+     "title": "Direction",
+     "type": "string"
+    },
+    "amount": {
+     "default": 3,
+     "title": "Amount",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "ref"
+   ],
+   "title": "ui_scrollArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_scrollOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_set_range",
+  "description": "Set a slider / range value.",
+  "inputSchema": {
+   "properties": {
+    "ref": {
+     "title": "Ref",
+     "type": "string"
+    },
+    "value": {
+     "title": "Value",
+     "type": "number"
+    }
+   },
+   "required": [
+    "ref",
+    "value"
+   ],
+   "title": "ui_set_rangeArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_set_rangeOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "ui_wait_for",
+  "description": "Wait until an element whose name contains `name` appears; returns it with a ref.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "title": "Window",
+     "type": "string"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "type": {
+     "default": "",
+     "title": "Type",
+     "type": "string"
+    },
+    "timeout": {
+     "default": 10.0,
+     "title": "Timeout",
+     "type": "number"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "window",
+    "name"
+   ],
+   "title": "ui_wait_forArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "ui_wait_forOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "window_snapshot",
+  "description": "Picture of a window even when it is behind others or hidden. With ref: only that element.\nPixel coords / scale -> post_click coords.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "default": "",
+     "title": "Window",
+     "type": "string"
+    },
+    "ref": {
+     "default": "",
+     "title": "Ref",
+     "type": "string"
+    },
+    "max_side": {
+     "default": 1400,
+     "title": "Max Side",
+     "type": "integer"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "title": "window_snapshotArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "window_action",
+  "description": "minimize | restore (no focus) | maximize | close | move (x,y,w,h) | to_back |\nfocus (the only one that takes the user's focus - avoid).",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "title": "Window",
+     "type": "string"
+    },
+    "action": {
+     "title": "Action",
+     "type": "string"
+    },
+    "x": {
+     "default": null,
+     "title": "X",
+     "type": "integer"
+    },
+    "y": {
+     "default": null,
+     "title": "Y",
+     "type": "integer"
+    },
+    "w": {
+     "default": null,
+     "title": "W",
+     "type": "integer"
+    },
+    "h": {
+     "default": null,
+     "title": "H",
+     "type": "integer"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "window",
+    "action"
+   ],
+   "title": "window_actionArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "window_actionOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "post_click",
+  "description": "Click straight into the window at (x,y) window pixels; the real cursor stays put.\nFor canvases with no accessibility tree. Some apps (DirectX games) ignore it.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "title": "Window",
+     "type": "string"
+    },
+    "x": {
+     "title": "X",
+     "type": "integer"
+    },
+    "y": {
+     "title": "Y",
+     "type": "integer"
+    },
+    "button": {
+     "default": "left",
+     "title": "Button",
+     "type": "string"
+    },
+    "double": {
+     "default": false,
+     "title": "Double",
+     "type": "boolean"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "window",
+    "x",
+    "y"
+   ],
+   "title": "post_clickArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "post_clickOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "post_wheel",
+  "description": "Mouse wheel into the window at (x,y). Negative = down.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "title": "Window",
+     "type": "string"
+    },
+    "x": {
+     "title": "X",
+     "type": "integer"
+    },
+    "y": {
+     "title": "Y",
+     "type": "integer"
+    },
+    "clicks": {
+     "default": -3,
+     "title": "Clicks",
+     "type": "integer"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "window",
+    "x",
+    "y"
+   ],
+   "title": "post_wheelArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "post_wheelOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "post_text",
+  "description": "Type text into the window's focused control, no real keyboard.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "title": "Window",
+     "type": "string"
+    },
+    "text": {
+     "title": "Text",
+     "type": "string"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "window",
+    "text"
+   ],
+   "title": "post_textArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "post_textOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "post_keys",
+  "description": "Key combos to a window, no real keyboard: 'ctrl+s', 'enter', 'f5 tab', 'alt+f4'.",
+  "inputSchema": {
+   "properties": {
+    "window": {
+     "title": "Window",
+     "type": "string"
+    },
+    "keys": {
+     "title": "Keys",
+     "type": "string"
+    },
+    "hidden": {
+     "default": false,
+     "title": "Hidden",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "window",
+    "keys"
+   ],
+   "title": "post_keysArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "post_keysOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "clipboard",
+  "description": "Read the clipboard (no text) or set it (text). Shared with the user - restore it after use.",
+  "inputSchema": {
+   "properties": {
+    "text": {
+     "default": null,
+     "title": "Text",
+     "type": "string"
+    }
+   },
+   "title": "clipboardArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "clipboardOutput",
+   "type": "object"
+  }
+ }
+]

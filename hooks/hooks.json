@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__(computer-use|remote-devices__computer)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"GhostDesk is installed: do not take the users screen, mouse or keyboard. Use the GhostDesk tools instead (list_windows, launch with hidden=true, ui_find, ui_click, ui_set_text, ui_read, window_snapshot, post_click, post_keys). If GhostDesk truly cannot do it (a game with raw input), tell the user and let them decide.\"}}'"
+          }
+        ]
+      }
+    ]
+  }
+}

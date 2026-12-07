@@ -1,0 +1,66 @@
+name: test
+on: [push, workflow_dispatch]
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install through the launcher (first start, as a user would get it)
+        run: |
+          python - <<'EOF'
+          import os, sys
+          sys.path.insert(0, "server")
+          os.environ["GHOSTDESK_DATA"] = os.path.expanduser("~/gd")
+          import launcher
+          launcher.install()
+          print("installed:", launcher.env_ready())
+          EOF
+      - name: Grant Accessibility and Screen Recording to that python
+        run: |
+          PY=$(~/gd/venv/bin/python -c "import os,sys;print(os.path.realpath(sys.executable))")
+          echo "python: $PY"
+          for DB in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            for SVC in kTCCServiceAccessibility kTCCServiceScreenCapture kTCCServicePostEvent; do
+              sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES ('$SVC','$PY',1,2,4,1,'UNUSED',0);" || true
+            done
+          done
+      - name: MCP handshake through the launcher
+        run: |
+          ~/gd/venv/bin/python - <<'EOF'
+          import asyncio, os, sys
+          from mcp import ClientSession, StdioServerParameters
+          from mcp.client.stdio import stdio_client
+          async def main():
+              env = dict(os.environ, GHOSTDESK_DATA=os.path.expanduser("~/gd"))
+              p = StdioServerParameters(command=sys.executable, args=["server/launcher.py"], env=env)
+              async with stdio_client(p) as (r, w):
+                  async with ClientSession(r, w) as s:
+                      init = await s.initialize()
+                      tools = await s.list_tools()
+                      print(init.serverInfo.name, len(tools.tools), "tools")
+                      res = await s.call_tool("list_windows", {})
+                      print(res.content[0].text[:500])
+                      assert len(tools.tools) == 17
+          asyncio.run(main())
+          EOF
+      - name: Self-test (TextEdit hidden)
+        run: ~/gd/venv/bin/python tests/mac_selftest.py
+      - name: Ghost cursor starts
+        run: |
+          ~/gd/venv/bin/python - <<'EOF'
+          import sys, time
+          sys.path.insert(0, "server/mac")
+          import macbg
+          print(macbg.start_ghost(wait=8))
+          macbg.emit("move", x=300, y=300, text="test", dur=0.3)
+          time.sleep(2)
+          assert macbg.ghost_alive()
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-pictures
+          path: ${{ runner.temp }}/*.png

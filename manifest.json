@@ -1,0 +1,47 @@
+{
+  "manifest_version": "0.3",
+  "name": "ghostdesk",
+  "display_name": "GhostDesk",
+  "version": "0.1.0",
+  "description": "Claude works in your desktop apps in the background: no mouse, no keyboard, no focus stealing, no windows popping up.",
+  "long_description": "GhostDesk lets Claude use desktop programs while you keep using the same computer. Programs Claude needs run invisibly (Windows: a separate hidden desktop; macOS: launched hidden). In your own open windows Claude works through the accessibility interface, so your mouse, keyboard and active window stay yours; its own orange cursor shows only above the window it works in. On Windows a taskbar button shows where Claude is and replays what it did.",
+  "author": { "name": "GhostDesk" },
+  "license": "MIT",
+  "keywords": ["desktop", "automation", "background", "accessibility", "windows", "macos"],
+  "icon": "icon.png",
+  "server": {
+    "type": "python",
+    "entry_point": "server/launcher.py",
+    "mcp_config": {
+      "command": "python3",
+      "args": ["${__dirname}/server/launcher.py"],
+      "env": {},
+      "platform_overrides": {
+        "win32": { "command": "python", "args": ["${__dirname}/server/launcher.py"] }
+      }
+    }
+  },
+  "tools": [
+    { "name": "list_windows", "description": "List windows (yours or Claude's hidden ones)" },
+    { "name": "launch", "description": "Start a program, file or URL invisibly" },
+    { "name": "ui_tree", "description": "Accessibility tree of a window" },
+    { "name": "ui_find", "description": "Find buttons, fields, items" },
+    { "name": "ui_click", "description": "Press an element without the mouse" },
+    { "name": "ui_set_text", "description": "Fill a field without the keyboard" },
+    { "name": "ui_read", "description": "Read text from a window or element" },
+    { "name": "ui_scroll", "description": "Scroll an element" },
+    { "name": "ui_set_range", "description": "Set a slider" },
+    { "name": "ui_wait_for", "description": "Wait for an element to appear" },
+    { "name": "window_snapshot", "description": "Picture of a window, even hidden or covered" },
+    { "name": "window_action", "description": "Minimize, restore, move, close a window" },
+    { "name": "post_click", "description": "Click inside a window without the real mouse" },
+    { "name": "post_wheel", "description": "Scroll inside a window without the real mouse" },
+    { "name": "post_text", "description": "Type into a window without the real keyboard" },
+    { "name": "post_keys", "description": "Send key combos to a window" },
+    { "name": "clipboard", "description": "Read or set the clipboard" }
+  ],
+  "compatibility": {
+    "platforms": ["win32", "darwin"],
+    "runtimes": { "python": ">=3.10" }
+  }
+}
