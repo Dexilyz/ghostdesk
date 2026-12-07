@@ -55,8 +55,10 @@ def start_ghost(wait=4.0):
     if ghost_alive():
         return "already running"
     import sys
+    os.makedirs(EV_DIR, exist_ok=True)
+    log = open(os.path.join(EV_DIR, "ghost.log"), "a")
     subprocess.Popen([sys.executable, os.path.join(HERE, "ghost_mac.py")], start_new_session=True,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                     stdin=subprocess.DEVNULL, stdout=log, stderr=log)
     end = time.time() + wait
     while time.time() < end and not ghost_alive():
         time.sleep(0.1)
