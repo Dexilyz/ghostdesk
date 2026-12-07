@@ -107,7 +107,9 @@ def _shot_hidden(wid, rect, t0, k):
         subprocess.run(["screencapture", "-x", "-o", f"-l{int(wid)}", p], capture_output=True, timeout=5)
         img = Image.open(p)
         img.load()
-        _save(img, wid, rect, t0)
+        # screencapture takes the picture at the end of its ~0.3 s run, not when it was asked:
+        # stamp the frame with that moment, or the text runs ahead of the caret drawn over it
+        _save(img, wid, rect, time.time() - 0.04)
     except Exception as e:  # noqa: BLE001
         print("claude camera (hidden):", repr(e), flush=True)
     finally:
