@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "ghostdesk",
   "display_name": "GhostDesk",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Everything in the background. Claude works in your desktop apps: no mouse, no keyboard, no focus stealing, no windows popping up.",
   "long_description": "GhostDesk lets Claude use desktop programs while you keep using the same computer. Programs Claude needs run invisibly (Windows: a separate hidden desktop; macOS: launched hidden). In your own open windows Claude works through the accessibility interface, so your mouse, keyboard and active window stay yours; its own orange cursor shows only above the window it works in. On Windows a taskbar button shows where Claude is and replays what it did.",
   "author": { "name": "GhostDesk" },

@@ -56,7 +56,8 @@ user32.PeekMessageW.argtypes = [ctypes.c_void_p, wt.HWND, wt.UINT, wt.UINT, wt.U
 EV_DIR = os.path.join(os.environ.get("LOCALAPPDATA", "."), "GhostDesk")
 EV_FILE = os.path.join(EV_DIR, "events.jsonl")
 ALIVE = os.path.join(EV_DIR, "ghost.alive")
-IDLE_HIDE = 25.0  # seconds without events before the cursor fades away
+WORK_IDLE = 25.0  # seconds without events before the tray says Claude is idle
+IDLE_HIDE = float("inf")  # the cursor never fades: it stays where Claude left it, like a mouse
 
 WS_POPUP = 0x80000000
 WS_EX = 0x00080000 | 0x00000020 | 0x00000080 | 0x08000000  # LAYERED|TRANSPARENT|TOOLWINDOW|NOACTIVATE
@@ -156,7 +157,7 @@ class Ghost:
         if self.replay:
             return False
         t = self.target
-        return bool(t and user32.IsWindow(t) and time.time() - self.last_event < IDLE_HIDE)
+        return bool(t and user32.IsWindow(t) and time.time() - self.last_event < WORK_IDLE)
 
     # ---- replay of the last session ----
     def start_replay(self):

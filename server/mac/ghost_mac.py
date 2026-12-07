@@ -1,7 +1,7 @@
 """GhostDesk ghost cursor for macOS: Claude's own orange cursor, drawn in a click-through window
 ordered just above the window Claude works in (so the user's windows on top still cover it).
 Reads events.jsonl written by macbg.py: move / click / type / hide. Never takes focus, never moves
-the real mouse. Hides itself 25 s after the last event."""
+the real mouse. Stays where Claude left it until a "hide" event."""
 import io
 import json
 import math
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "win"))
 import cursor_art  # noqa: E402  (pure PIL drawing, shared with Windows)
 from macbg import EV_FILE, GHOST_ALIVE  # noqa: E402
 
-IDLE_HIDE = 25.0
+IDLE_HIDE = float("inf")  # the cursor never fades: it stays where Claude left it
 CARET_W = 2.5
 CARET_LINGER = 3.0
 HEIGHT = 22   # about the size of the system arrow
@@ -106,6 +106,7 @@ class Ghost(AppKit.NSObject):
                 self.caret = (e["x"], e["y"], e["h"], time.time())
             elif k == "hide":
                 self.last_event = 0
+                self.pos = None
 
     def tick_(self, _):
         try:

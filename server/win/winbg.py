@@ -481,6 +481,7 @@ class WinBG:
         then optionally show a click."""
         if not self._live():
             return
+        self._parked = None   # the arrow leaves the field it was resting by
         last = getattr(self, "_gpos", None)
         dist = math.dist(last, (x, y)) if last else 400
         wait = min(0.8, max(0.3, 0.22 + dist / 2200))
@@ -648,9 +649,10 @@ class WinBG:
             pass
 
     @staticmethod
-    def _park_point(el):
-        """Where Claude's arrow waits while the caret types: off the text. A big text area: its
-        bottom-right corner; a one-line field: just under its right end."""
+    def _park_point(el, caret_y=None):
+        """Where Claude's arrow rests while the caret types, like a person moves the mouse aside:
+        a big text area - its empty right side, level with the line being written; a one-line
+        field - just under its right end."""
         try:
             r = el.CurrentBoundingRectangle
             w, h = r.right - r.left, r.bottom - r.top
@@ -659,8 +661,18 @@ class WinBG:
         if w <= 0 or h <= 0:
             return None
         if h > 80:
-            return int(r.right - 34), int(r.bottom - 30)
+            y = caret_y if caret_y is not None else r.top + h * 0.25
+            y = min(max(y + 6, r.top + 24), r.bottom - 30)
+            return int(r.right - max(46, w * 0.1)), int(y)
         return int(r.right - min(40, w * 0.2)), int(r.bottom + 10)
+
+    @staticmethod
+    def _field_key(el, hwnd):
+        try:
+            r = el.CurrentBoundingRectangle
+            return (int(hwnd or 0), r.left, r.top, r.right, r.bottom)
+        except Exception:
+            return None
 
     def set_text(self, ref, text, append=False):
         el = self.element(ref)
@@ -674,11 +686,16 @@ class WinBG:
                 hwnd = self.ref_win.get(ref)
                 extra = {"hwnd": int(hwnd)} if (hwnd and not self.desktop) else {}
                 x, y = self._caret(el, None) or self._center(el)
-                self._show(x, y, f"Пишу: {text[:80]}", click=True, hwnd=hwnd)
-                park = self._park_point(el)
-                if park:   # the arrow moves out of the way; the orange caret does the writing
-                    emit("move", x=park[0], y=park[1], text="", dur=0.55, **extra)
-                    self._gpos = park
+                key = self._field_key(el, hwnd)
+                if key is None or key != getattr(self, "_parked", None):
+                    # first time in this field: one click where the text goes, then the arrow is
+                    # moved aside and stays there; more text in the same field needs no new click
+                    self._show(x, y, f"Пишу: {text[:80]}", click=True, hwnd=hwnd)
+                    park = self._park_point(el, y)
+                    if park:
+                        emit("move", x=park[0], y=park[1], text="", dur=0.55, **extra)
+                        self._gpos = park
+                    self._parked = key
                 step = min(0.06, 4.0 / max(1, len(text)))
                 for i in range(0, len(text) + 1):
                     if i:

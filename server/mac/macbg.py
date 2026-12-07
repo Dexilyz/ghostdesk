@@ -431,6 +431,7 @@ class MacBG:
     def _show(self, x, y, text, click=False, wid=None):
         if not self._live():
             return
+        self._parked = None   # the arrow leaves the field it was resting by
         last = getattr(self, "_gpos", None)
         dist = math.dist(last, (x, y)) if last else 400
         wait = min(0.8, max(0.3, 0.22 + dist / 2200))
@@ -522,9 +523,9 @@ class MacBG:
         raise RuntimeError("could not activate: " + "; ".join(errs))
 
     @staticmethod
-    def _park_point(el):
-        """Where Claude's arrow waits while the caret types: off the text. A big text area: the
-        bottom-right corner of its visible part; a one-line field: just under its right end."""
+    def _park_point(el, caret_y=None):
+        """Where Claude's arrow rests while the caret types, like a person moves the mouse aside.
+        A big text area: the empty right side of its visible part; a one-line field: just under its right end."""
         r = _rect(el)
         if not r or r[2] <= 0 or r[3] <= 0:
             return None
@@ -536,9 +537,16 @@ class MacBG:
                 x1, y1 = min(r[0] + r[2], v[0] + v[2]), min(r[1] + r[3], v[1] + v[3])
                 if x1 > x0 and y1 > y0:
                     r = [x0, y0, x1 - x0, y1 - y0]
-        if r[3] > 60:
-            return int(r[0] + r[2] - 30), int(r[1] + r[3] - 26)
+        if r[3] > 60:   # its empty right side, level with the line being written
+            y = caret_y if caret_y is not None else r[1] + r[3] * 0.25
+            y = min(max(y + 6, r[1] + 22), r[1] + r[3] - 26)
+            return int(r[0] + r[2] - max(40, r[2] * 0.1)), int(y)
         return int(r[0] + r[2] - min(36, r[2] * 0.2)), int(r[1] + r[3] + 8)
+
+    @staticmethod
+    def _field_key(el, wid):
+        r = _rect(el)
+        return (int(wid or 0), *[int(v) for v in r]) if r else None
 
     def set_text(self, ref, text, append=False):
         el = self.element(ref)
@@ -549,12 +557,16 @@ class MacBG:
             wid = self.ref_win.get(ref)
             extra = {"hwnd": int(wid)} if wid else {}
             x, y = self._caret(el, len(cur)) or self._center(el)
-            # the arrow clicks where typing starts, then moves aside; the caret turns orange and moves
-            self._show(x, y, f"Пишу: {text[:80]}", click=True, wid=wid)
-            park = self._park_point(el)
-            if park:   # the arrow moves out of the way; the orange caret does the writing
-                emit("move", x=park[0], y=park[1], text="", dur=0.55, **extra)
-                self._gpos = park
+            key = self._field_key(el, wid)
+            if key is None or key != getattr(self, "_parked", None):
+                # first time in this field: one click where typing starts, then the arrow is moved
+                # aside and stays there; more text in the same field needs no new click
+                self._show(x, y, f"Пишу: {text[:80]}", click=True, wid=wid)
+                park = self._park_point(el, y)
+                if park:
+                    emit("move", x=park[0], y=park[1], text="", dur=0.55, **extra)
+                    self._gpos = park
+                self._parked = key
             step = min(0.06, 4.0 / max(1, len(text)))
             for k in range(0, len(text) + 1):
                 if k:
