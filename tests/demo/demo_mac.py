@@ -182,6 +182,26 @@ subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--n
                 f"--window-position={cx},{cy}", f"--window-size={cw},{ch}"], check=True)
 time.sleep(6)
 chrome_pid = pid_of("Google Chrome")
+
+# the user's Claude chat, at the left, where they will type the task
+kx, ky, kw, kh = 40, int(H * 0.34), int(W * 0.24), int(H * 0.52)
+before = set(subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True, text=True).stdout.split())
+os.makedirs("/tmp/gd-demo/chat/Default", exist_ok=True)
+with open("/tmp/gd-demo/chat/Default/Preferences", "w") as f:
+    json.dump({"translate": {"enabled": False}, "browser": {"has_seen_welcome_page": True}}, f)
+subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--no-default-browser-check",
+                "--user-data-dir=/tmp/gd-demo/chat", "--disable-features=Translate,TranslateUI", "--lang=ru",
+                f"--app=file://{HERE}/chat.html", f"--window-position={kx},{ky}", f"--window-size={kw},{kh}"],
+               check=True)
+time.sleep(5)
+new = [p for p in subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True, text=True).stdout.split()
+       if p not in before]
+chat_pid = int(new[-1]) if new else chrome_pid
+print("chat pid", chat_pid, "stream pid", chrome_pid, flush=True)
+try:
+    place(ax_window(chat_pid, "Claude"), kx, ky, kw, kh)
+except Exception as e:  # noqa: BLE001
+    print("chat place:", e, flush=True)
 activate(chrome_pid)
 time.sleep(1.5)
 Quartz.CGWarpMouseCursorPosition(Quartz.CGPoint(cx + cw * 0.55, cy + ch * 0.45))  # the user's mouse rests on the player
@@ -196,7 +216,22 @@ time.sleep(1)
 # ------------------------------------------------------------------ 1. the user watches a stream
 ev("start")
 caption("Ты смотришь эфир.")
-time.sleep(4.0)
+time.sleep(3.0)
+
+# ------------------------------------------------------------------ 1b. the user gives Claude the task in the chat
+chat_c = [kx + kw * 0.5, ky + kh * 0.55]
+caption("Ты пишешь Claude задачу.", focus=chat_c, zoom=1.9)
+user_click_at(kx + kw * 0.5, ky + kh - 40)     # the person clicks into the message box and types
+activate(chat_pid)
+time.sleep(5.9)
+ev("task")
+caption("Claude отвечает — и уходит работать в фон.", focus=chat_c, zoom=1.9)
+time.sleep(2.9)
+caption("А ты — обратно к эфиру.")
+user_click_at(cx + cw * 0.5, cy + 12)  # back to the stream
+activate(chrome_pid)
+glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
+time.sleep(1.6)
 
 # ------------------------------------------------------------------ 2. Claude's own hidden program
 caption("Claude открывает TextEdit. Только для себя.")

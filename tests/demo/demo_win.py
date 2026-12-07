@@ -200,6 +200,18 @@ subprocess.Popen([chrome, "--no-first-run", "--no-default-browser-check", r"--us
 chrome_win = wait_window("Lo-fi", cls="Chrome_WidgetWin_1")
 time.sleep(4)
 place(chrome_win, cx, cy, cw, ch)
+
+# the user's Claude chat, at the left, where they will type the task
+kx, ky, kw, kh = 40, int(H * 0.34), int(W * 0.24), int(H * 0.52)
+os.makedirs(r"C:\gd-demo\chat\Default", exist_ok=True)
+shutil.copy(r"C:\gd-demo\chrome\Default\Preferences", r"C:\gd-demo\chat\Default\Preferences")
+chat = "file:///" + os.path.join(HERE, "chat.html").replace("\\", "/")
+subprocess.Popen([chrome, "--no-first-run", "--no-default-browser-check", r"--user-data-dir=C:\gd-demo\chat",
+                  "--disable-features=Translate,TranslateUI", "--lang=ru",
+                  f"--app={chat}", f"--window-position={kx},{ky}", f"--window-size={kw},{kh}"])
+chat_win = wait_window("Claude", cls="Chrome_WidgetWin_1")
+time.sleep(3)
+place(chat_win, kx, ky, kw, kh)
 activate(chrome_win)
 time.sleep(1.0)
 win32api.SetCursorPos((int(cx + cw * 0.55), int(cy + ch * 0.45)))   # the user's mouse rests on the player
@@ -212,7 +224,22 @@ time.sleep(1)
 # ------------------------------------------------------------------ 1. the user watches a stream
 ev("start")
 caption("Ты смотришь эфир.")
-time.sleep(4.0)
+time.sleep(3.0)
+
+# ------------------------------------------------------------------ 1b. the user gives Claude the task in the chat
+chat_c = [kx + kw * 0.5, ky + kh * 0.55]
+caption("Ты пишешь Claude задачу.", focus=chat_c, zoom=1.9)
+user_click_at(kx + kw * 0.5, ky + kh - 40)     # the person clicks into the message box and types
+activate(chat_win)
+time.sleep(5.9)
+ev("task")
+caption("Claude отвечает — и уходит работать в фон.", focus=chat_c, zoom=1.9)
+time.sleep(2.9)
+caption("А ты — обратно к эфиру.")
+user_click_at(cx + cw * 0.5, cy + 14)  # back to the stream
+activate(chrome_win)
+glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
+time.sleep(1.6)
 
 # ------------------------------------------------------------------ 2. Claude's own hidden Notepad
 caption("Claude открывает Блокнот. Только для себя.")

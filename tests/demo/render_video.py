@@ -274,7 +274,9 @@ def placeholder(t):
     pulse = 0.5 + 0.5 * math.sin(t * 2.4)
     r = 9 + 3 * pulse
     d.ellipse((PW / 2 - r, PH / 2 - 44 - r, PW / 2 + r, PH / 2 - 44 + r), fill=mix(PANEL_BG, ORANGE, 0.55 + 0.45 * pulse))
-    text(d, (PW / 2, PH / 2 + 12), "Claude ждёт задачу", F_HOLD, GREY, bg=PANEL_BG)
+    got = any(e["kind"] == "task" and e["t"] <= t for e in events)
+    text(d, (PW / 2, PH / 2 + 12), "Задача получена" if got else "Claude ждёт задачу", F_HOLD,
+         INK if got else GREY, bg=PANEL_BG)
     return im
 
 
