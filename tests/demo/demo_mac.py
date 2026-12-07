@@ -91,6 +91,10 @@ def activate(pid):
         AppKit.NSApplicationActivateIgnoringOtherApps)
 
 
+def fs_button(full=False):
+    return (W - 50, H - 43) if full else (cx + cw - 50, cy + ch - 43)
+
+
 # ------------------------------------------------------------------ Claude's camera
 view = {"wid": None, "stop": False}
 os.makedirs(os.path.join(OUT, "claude"), exist_ok=True)
@@ -182,6 +186,10 @@ subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--n
                 f"--window-position={cx},{cy}", f"--window-size={cw},{ch}"], check=True)
 time.sleep(6)
 chrome_pid = pid_of("Google Chrome")
+try:
+    place(ax_window(chrome_pid, "Lo-fi"), cx, cy, cw, ch)
+except Exception as e:  # noqa: BLE001
+    print("stream place:", e, flush=True)
 
 # the user's Claude chat, at the left, where they will type the task
 kx, ky, kw, kh = 40, int(H * 0.34), int(W * 0.24), int(H * 0.52)
@@ -230,8 +238,12 @@ time.sleep(2.9)
 caption("А ты — обратно к эфиру.")
 user_click_at(cx + cw * 0.5, cy + 12)  # back to the stream
 activate(chrome_pid)
-glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
+time.sleep(0.5)
+caption("И разворачиваешь эфир на весь экран.")
+user_click_at(*fs_button())
 time.sleep(1.6)
+glide_mouse(W * 0.55, H * 0.45, 0.7)
+time.sleep(1.2)
 
 # ------------------------------------------------------------------ 2. Claude's own hidden program
 caption("Claude открывает TextEdit. Только для себя.")
@@ -272,13 +284,16 @@ time.sleep(1.4)
 ua = user.find(uw, type="AXTextArea")[0]
 user.set_text(ua["ref"], "- забрать посылку\n- позвонить бабушке\n", append=True)
 caption("Оранжевая каретка — это пишет Claude. Твоя мышь на месте.",
-        focus=[cx + cw * 0.55, cy + ch * 0.45], zoom=1.35)
+        focus=[W * 0.55, H * 0.45], zoom=1.35)
 time.sleep(3.2)
 
 # ------------------------------------------------------------------ 4. the user switches to the notes
-caption("Переключишься — увидишь, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
+caption("Свернёшь эфир — и переключишься на заметки.")
+user_click_at(*fs_button(full=True))
+time.sleep(1.6)
 user_click_at(nx + nw * 0.5, ny + 12)          # the person clicks the notes' title bar
 activate(te_pid)
+caption("Видно, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
 time.sleep(1.4)
 user.set_text(ua["ref"], "- записаться к стоматологу\n", append=True)
 time.sleep(2.6)
@@ -287,7 +302,10 @@ time.sleep(2.6)
 caption("Вернулся к эфиру. Claude продолжает.")
 user_click_at(cx + cw * 0.5, cy + 12)          # and back to the stream
 activate(chrome_pid)
-glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
+time.sleep(0.4)
+user_click_at(*fs_button())                     # and full screen again
+time.sleep(1.6)
+glide_mouse(W * 0.55, H * 0.45, 0.6)
 time.sleep(1.2)
 user.set_text(ua["ref"], "Готово: 4 дела в списке\n", append=True)
 time.sleep(2.6)

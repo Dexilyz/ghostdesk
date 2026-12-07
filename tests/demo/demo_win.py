@@ -137,6 +137,13 @@ hidden = winbg.WinBG(winbg.HIDDEN_DESKTOP)
 user = winbg.WinBG(None)
 
 
+def fs_button(full=False):
+    if full:
+        return W - 50, H - 43
+    l, t, w, h = frame_rect(chrome_win)
+    return l + w - 50, t + h - 43
+
+
 def claude_camera():
     n = 0
     while not view["stop"]:
@@ -238,8 +245,12 @@ time.sleep(2.9)
 caption("А ты — обратно к эфиру.")
 user_click_at(cx + cw * 0.5, cy + 14)  # back to the stream
 activate(chrome_win)
-glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
-time.sleep(1.6)
+time.sleep(0.5)
+caption("И разворачиваешь эфир на весь экран.")
+user_click_at(*fs_button())
+time.sleep(0.8)
+glide_mouse(W * 0.55, H * 0.45, 0.7)
+time.sleep(1.2)
 
 # ------------------------------------------------------------------ 2. Claude's own hidden Notepad
 caption("Claude открывает Блокнот. Только для себя.")
@@ -275,12 +286,15 @@ threading.Timer(1.6, report_front, args=("while Claude types",)).start()
 user.set_text(ua["ref"], "\r\n- забрать посылку\r\n- позвонить бабушке", append=True)
 report_front("after Claude typed behind Chrome")
 caption("Оранжевая каретка — это пишет Claude. Твоя мышь на месте.",
-        focus=[cx + cw * 0.55, cy + ch * 0.45], zoom=1.35)
+        focus=[W * 0.55, H * 0.45], zoom=1.35)
 time.sleep(3.2)
 
 # ------------------------------------------------------------------ 4. the user switches to the notes
-caption("Переключишься — увидишь, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
+caption("Свернёшь эфир — и переключишься на заметки.")
+user_click_at(*fs_button(full=True))
+time.sleep(0.8)
 user_click_at(nx + nw * 0.5, ny + 14)          # the person clicks the notes' title bar
+caption("Видно, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
 time.sleep(1.2)
 threading.Timer(1.2, report_front, args=("the person watches Claude type",)).start()
 user.set_text(ua["ref"], "\r\n- записаться к стоматологу", append=True)
@@ -289,7 +303,10 @@ time.sleep(2.6)
 # ------------------------------------------------------------------ 5. back to the stream
 caption("Вернулся к эфиру. Claude продолжает.")
 user_click_at(cx + cw * 0.5, cy + 14)          # and back to the stream
-glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
+time.sleep(0.4)
+user_click_at(*fs_button())                     # and full screen again
+time.sleep(0.8)
+glide_mouse(W * 0.55, H * 0.45, 0.6)
 time.sleep(0.4)
 report_front("back on the stream")
 user.set_text(ua["ref"], "\r\n\r\nГотово: 4 дела в списке", append=True)
