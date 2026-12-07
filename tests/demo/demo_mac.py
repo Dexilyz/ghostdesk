@@ -3,7 +3,7 @@
   - Claude's own view: a live picture of the window Claude is working in, even when that window
     is hidden or covered (thread below, OUT/claude + OUT/claude.jsonl).
 The "user" watches a stream in Chrome while Claude works:
-  1. in its own TextEdit copy, launched hidden (nothing appears on the user's screen),
+  1. the person types the task in a chat; Claude then writes a report in its own TextEdit, launched hidden,
   2. in the user's notes window that sits behind Chrome (orange caret, letter by letter),
   3. the user switches to the notes and watches, then goes back to the stream.
 OUT/events.jsonl: captions, camera focus, Claude-view labels and carets, each with a time."""
@@ -173,19 +173,102 @@ def claude_camera():
                 print("claude camera:", repr(e), flush=True)
         time.sleep(max(0.0, 1 / 24 - (time.time() - t0)))
 
+# ------------------------------------------------------------------ the chat page's little server
+import http.server  # noqa: E402
+import random  # noqa: E402
+import urllib.parse  # noqa: E402
+
+chat = {"msgs": [], "typed": 0, "sent": False, "type_now": ""}
+
+
+class ChatHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=HERE, **kw)
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path == "/state":
+            body = json.dumps({"msgs": chat["msgs"], "type_now": chat["type_now"]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if u.path == "/typed":
+            chat["typed"] = int(urllib.parse.parse_qs(u.query).get("n", ["0"])[0])
+            self.send_response(204)
+            self.end_headers()
+            return
+        if u.path == "/sent":
+            chat["sent"] = True
+            self.send_response(204)
+            self.end_headers()
+            return
+        super().do_GET()
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), ChatHandler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def claude_says(text, step=False):
+    chat["msgs"].append({"text": text, "step": step})
+
+
+# ------------------------------------------------------------------ a person's keyboard
+def key_char(ch):
+    for down in (True, False):
+        e = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+        Quartz.CGEventKeyboardSetUnicodeString(e, len(ch), ch)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
+        time.sleep(0.01)
+
+
+def key_code(code):
+    for down in (True, False):
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateKeyboardEvent(None, code, down))
+        time.sleep(0.01)
+
+
+def human_type(text, typo_at=None):
+    """Like a person: uneven speed, short stops after words and commas, one typo fixed."""
+    rnd = random.Random(7)
+    for i, ch in enumerate(text):
+        if typo_at is not None and i == typo_at:
+            key_char("ф")
+            time.sleep(0.34)
+            key_code(51)                          # backspace
+            time.sleep(0.2)
+        key_char(ch)
+        d = min(0.3, max(0.045, rnd.gauss(0.09, 0.033)))
+        if ch == " ":
+            d += rnd.uniform(0.02, 0.1)
+        if ch in ",.:":
+            d += rnd.uniform(0.25, 0.45)
+        time.sleep(d)
+
+
 # ------------------------------------------------------------------ the user's own setup
 os.makedirs("/tmp/gd-demo", exist_ok=True)
 notes = "/tmp/gd-demo/Заметки.txt"
 with open(notes, "w") as f:
     f.write("Список на выходные\n\n- купить молоко\n")
+
+# layout: the chat on the left, the stream on the right, the notes behind the stream
+kx, ky, kw, kh = 30, int(H * 0.33), int(W * 0.325), int(H * 0.55)
+cx, cy, cw, ch = int(W * 0.37), 52, int(W * 0.61), int(H * 0.80)
+nx, ny, nw, nh = 30, 38, int(W * 0.5), int(H * 0.6)
+
 subprocess.run(["open", "-a", "TextEdit", notes], check=True)
 time.sleep(3)
 te_pid = pid_of("TextEdit")
 notes_win = ax_window(te_pid, "Заметки")
-nx, ny, nw, nh = 60, 110, int(W * 0.46), int(H * 0.62)
 place(notes_win, nx, ny, nw, nh)
 
-cx, cy, cw, ch = int(W * 0.30), 70, int(W * 0.66), int(H * 0.80)
 os.makedirs("/tmp/gd-demo/chrome/Default", exist_ok=True)
 with open("/tmp/gd-demo/chrome/Default/Preferences", "w") as f:
     json.dump({"translate": {"enabled": False}, "translate_blocked_languages": ["ru", "en"],
@@ -199,28 +282,25 @@ chrome_pid = pid_of("Google Chrome")
 stream_ax = ax_window(chrome_pid, "Lo-fi")
 place(stream_ax, cx, cy, cw, ch)
 
-# the user's Claude chat, at the left, where they will type the task
-kx, ky, kw, kh = 40, int(H * 0.34), int(W * 0.24), int(H * 0.52)
 before = set(subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True, text=True).stdout.split())
 os.makedirs("/tmp/gd-demo/chat/Default", exist_ok=True)
 with open("/tmp/gd-demo/chat/Default/Preferences", "w") as f:
     json.dump({"translate": {"enabled": False}, "browser": {"has_seen_welcome_page": True}}, f)
 subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--no-default-browser-check",
                 "--user-data-dir=/tmp/gd-demo/chat", "--disable-features=Translate,TranslateUI", "--lang=ru",
-                f"--app=file://{HERE}/chat.html", f"--window-position={kx},{ky}", f"--window-size={kw},{kh}"],
-               check=True)
+                "--app=http://127.0.0.1:8765/chat.html", f"--window-position={kx},{ky}",
+                f"--window-size={kw},{kh}"], check=True)
 time.sleep(5)
 new = [p for p in subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True, text=True).stdout.split()
        if p not in before]
 chat_pid = int(new[-1]) if new else chrome_pid
-print("chat pid", chat_pid, "stream pid", chrome_pid, flush=True)
 try:
     place(ax_window(chat_pid, "Claude"), kx, ky, kw, kh)
 except Exception as e:  # noqa: BLE001
     print("chat place:", e, flush=True)
 activate(chrome_pid)
 time.sleep(1.5)
-Quartz.CGWarpMouseCursorPosition(Quartz.CGPoint(cx + cw * 0.55, cy + ch * 0.45))  # the user's mouse rests on the player
+Quartz.CGWarpMouseCursorPosition(Quartz.CGPoint(cx + cw * 0.55, cy + ch * 0.45))
 
 user = macbg.MacBG(None)
 hidden = macbg.MacBG(macbg.HIDDEN_DESKTOP)
@@ -229,104 +309,133 @@ ghost_offset = os.path.getsize(macbg.EV_FILE) if os.path.exists(macbg.EV_FILE) e
 threading.Thread(target=claude_camera, daemon=True).start()
 time.sleep(1)
 
-# ------------------------------------------------------------------ 1. the user watches a stream
+# ------------------------------------------------------------------ Claude's work: one go, no stops
+progress = {"notes": 0, "done": False}
+
+
+def claude_work():
+    time.sleep(1.6)
+    claude_says("Сделаю. Отчёт — в своём TextEdit, тебе он не помешает. Потом допишу заметки.")
+    time.sleep(2.2)
+    claude_says("Открываю TextEdit для отчёта", step=True)
+    report = "/tmp/gd-demo/Отчёт.txt"
+    open(report, "w").close()
+    print(hidden.launch(report), flush=True)
+    time.sleep(1.2)
+    hw = [w for w in hidden.list_windows() if "Отч" in w["title"]] or hidden.list_windows()
+    hwid = hw[0]["hwnd"]
+    print("hidden copy on screen:", [w["title"] for w in hidden._windows()
+                                     if w["pid"] in hidden.my_pids and w["on_screen"]], flush=True)
+    view.update(rect=hidden._win_info(hwid)["rect"], hidden=True, wid=hwid)
+    ev("claude_win", wid=hwid, label="TextEdit Claude · скрыт от тебя")
+    el = hidden.element(hidden.find(hwid, type="AXTextArea")[0]["ref"])
+    text = ("Отчёт за неделю\n\nПродажи: 1 240 шт. (+12%)\nНовые клиенты: 38\nВозвраты: 2\n"
+            "Средний чек: 2 350 ₽\nЛучший день: суббота\nИтог: неделя лучше прошлой\n")
+    for k in range(0, len(text) + 1):
+        AX.AXUIElementSetAttributeValue(el, "AXValue", text[:k])
+        b = hidden._caret_box(el, k)
+        if b:
+            ev("claude_caret", wid=hwid, x=b[0], y=b[1], h=b[2])
+        time.sleep(0.07)
+    time.sleep(0.8)
+    claude_says("Отчёт готов. Теперь твои заметки", step=True)
+    time.sleep(1.0)
+    uw = [w for w in user.list_windows("Заметки") if w["pid"] == te_pid][0]["hwnd"]
+    view.update(rect=None, hidden=False, wid=uw)
+    ev("claude_win", wid=uw, label="Твои заметки · под эфиром")
+    ua = user.find(uw, type="AXTextArea")[0]
+    for item in ("забрать посылку", "позвонить бабушке", "записаться к стоматологу",
+                 "купить подарок Лене", "оплатить интернет", "вернуть книгу в библиотеку"):
+        user.set_text(ua["ref"], f"- {item}\n", append=True)
+        progress["notes"] += 1
+        print("Claude added:", item, flush=True)
+        time.sleep(random.uniform(0.9, 1.6))
+    claude_says("Готово: отчёт в Отчёт.txt, в заметках 7 дел. Твои окна не трогал.")
+    progress["done"] = True
+
+
+def wait_for(cond, timeout, label):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.1)
+    print("TIMEOUT waiting for", label, flush=True)
+    return False
+
+
+# ------------------------------------------------------------------ 1. the person gives Claude the task
 ev("start")
-caption("Ты смотришь эфир.")
+caption("Вечер. Эфир, заметки и чат с Claude.")
 time.sleep(3.0)
-
-# ------------------------------------------------------------------ 1b. the user gives Claude the task in the chat
-chat_c = [kx + kw * 0.5, ky + kh * 0.55]
-caption("Ты пишешь Claude задачу.", focus=chat_c, zoom=1.9)
-user_click_at(kx + kw * 0.5, ky + kh - 40)     # the person clicks into the message box and types
+caption("Пишешь Claude задачу. Обычными словами.")
+user_click_at(kx + kw * 0.5, ky + kh - 45)      # into the message box
 activate(chat_pid)
-time.sleep(5.9)
-ev("task")
-caption("Claude отвечает — и уходит работать в фон.", focus=chat_c, zoom=1.9)
-time.sleep(2.9)
-caption("А ты — обратно к эфиру.")
-user_click_at(cx + cw * 0.5, cy + 12)  # back to the stream
-activate(chrome_pid)
-time.sleep(0.5)
-caption("И разворачиваешь эфир на весь экран.")
-user_click_at(*fs_button())
-stream_fill(True)
-time.sleep(0.8)
-glide_mouse(W * 0.55, H * 0.45, 0.7)
-time.sleep(1.2)
-
-# ------------------------------------------------------------------ 2. Claude's own hidden program
-caption("Claude открывает TextEdit. Только для себя.")
-report = "/tmp/gd-demo/Отчёт.txt"
-open(report, "w").close()
-print(hidden.launch(report))
-time.sleep(1.5)
-hw = [w for w in hidden.list_windows() if "Отч" in w["title"]] or hidden.list_windows()
-hwid = hw[0]["hwnd"]
-print("hidden copy on screen:", [w["title"] for w in hidden._windows()
-                                 if w["pid"] in hidden.my_pids and w["on_screen"]], flush=True)
-view["rect"] = hidden._win_info(hwid)["rect"]
-view["hidden"] = True
-view["wid"] = hwid
-ev("claude_win", wid=hwid, label="TextEdit · скрыт от тебя")
-area = hidden.find(hwid, type="AXTextArea")[0]
-el = hidden.element(area["ref"])
-text = "Отчёт за неделю\n\nПродажи: 1 240 шт. (+12%)\nНовые клиенты: 38\nВозвраты: 2\nИтог: неделя лучше прошлой\n"
 time.sleep(0.6)
-for k in range(0, len(text) + 1):
-    AX.AXUIElementSetAttributeValue(el, "AXValue", text[:k])
-    b = hidden._caret_box(el, k)
-    if b:
-        ev("claude_caret", wid=hwid, x=b[0], y=b[1], h=b[2])
-    if k == 40:
-        caption("На твоём экране — ничего нового.")
-    time.sleep(0.085)
-time.sleep(2.0)
+TASK = ("Сделай отчёт за неделю в отдельном файле и допиши мне в заметки дела на выходные: "
+        "посылка, бабушка, стоматолог, подарок Лене, интернет, книга в библиотеку")
+human_type(TASK, typo_at=31)
+time.sleep(0.4)
+if chat["typed"] < len(TASK) // 2:                # the keys did not reach the page: let it type itself
+    print("keyboard did not reach the chat, typed:", chat["typed"], flush=True)
+    chat["type_now"] = TASK
+else:
+    key_code(36)                                  # Return
+wait_for(lambda: chat["sent"], 30, "the message")
+ev("task")
+threading.Thread(target=claude_work, daemon=True).start()
+time.sleep(3.6)                                   # the answer comes in
 
-# ------------------------------------------------------------------ 3. Claude in the user's window behind Chrome
-uw = [w for w in user.list_windows("Заметки") if w["pid"] == te_pid][0]["hwnd"]
-view["rect"] = None
-view["hidden"] = False
-view["wid"] = uw
-ev("claude_win", wid=uw, label="Твои заметки · за окном Chrome")
-caption("Он дописывает твои заметки. Они за окном Chrome.")
-time.sleep(1.4)
-ua = user.find(uw, type="AXTextArea")[0]
-user.set_text(ua["ref"], "- забрать посылку\n- позвонить бабушке\n", append=True)
-caption("Оранжевая каретка — это пишет Claude. Твоя мышь на месте.",
-        focus=[W * 0.55, H * 0.45], zoom=1.35)
-time.sleep(3.2)
-
-# ------------------------------------------------------------------ 4. the user switches to the notes
-caption("Свернёшь эфир — и переключишься на заметки.")
-user_click_at(*fs_button(full=True))
-stream_fill(False)
-time.sleep(1.6)
-user_click_at(nx + nw * 0.5, ny + 12)          # the person clicks the notes' title bar
-activate(te_pid)
-caption("Видно, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
-time.sleep(1.4)
-user.set_text(ua["ref"], "- записаться к стоматологу\n", append=True)
-time.sleep(2.6)
-
-# ------------------------------------------------------------------ 5. back to the stream
-caption("Вернулся к эфиру. Claude продолжает.")
-user_click_at(cx + cw * 0.5, cy + 12)          # and back to the stream
+# ------------------------------------------------------------------ 2. back to the stream, full screen
+caption("И возвращаешься к эфиру.")
+user_click_at(cx + cw * 0.5, cy + 12)
 activate(chrome_pid)
 time.sleep(0.4)
-user_click_at(*fs_button())                     # and full screen again
+user_click_at(*fs_button())
 stream_fill(True)
-time.sleep(0.8)
+time.sleep(0.6)
+glide_mouse(W * 0.55, H * 0.45, 0.7)
+wait_for(lambda: view.get("hidden"), 30, "the hidden TextEdit")
+caption("Отчёт Claude пишет в своём TextEdit. На твоём экране его нет.")
+
+# ------------------------------------------------------------------ 3. Claude in the notes; the person peeks
+wait_for(lambda: progress["notes"] >= 1, 90, "the notes")
+caption("Теперь он пишет в твои заметки. Они под эфиром, там и остаются.")
+wait_for(lambda: progress["notes"] >= 2, 30, "second item")
+time.sleep(0.6)
+caption("Захотел посмотреть — свернул эфир и открыл заметки.")
+user_click_at(*fs_button(full=True))
+stream_fill(False)
+time.sleep(1.0)
+user_click_at(nx + nw * 0.3, ny + 12)
+activate(te_pid)
+time.sleep(0.4)
+caption("Он пишет прямо при тебе. Мышь и клавиатура у тебя.")
+wait_for(lambda: progress["notes"] >= 4, 30, "fourth item")
+time.sleep(1.4)
+caption("Вернулся к эфиру. Claude не остановился.")
+user_click_at(cx + cw * 0.5, cy + 12)
+activate(chrome_pid)
+time.sleep(0.4)
+user_click_at(*fs_button())
+stream_fill(True)
+time.sleep(0.6)
 glide_mouse(W * 0.55, H * 0.45, 0.6)
-time.sleep(1.2)
-user.set_text(ua["ref"], "Готово: 4 дела в списке\n", append=True)
-time.sleep(2.6)
-caption("Claude — в фоне. Ты — на переднем плане.")
-time.sleep(3.6)
+
+# ------------------------------------------------------------------ 4. done
+wait_for(lambda: progress["done"], 60, "the end of the work")
+time.sleep(2.0)
+caption("Готово. Глянул ответ — и обратно к эфиру.")
+user_click_at(*fs_button(full=True))
+stream_fill(False)
+time.sleep(4.0)
+caption("Всё это время мышь и клавиатура были у тебя.")
+time.sleep(3.2)
 ev("end")
 view["stop"] = True
 time.sleep(0.3)
+print("notes file:", open(notes).read(), flush=True)
 
-# the ghost's own event log (arrow moves, clicks, carets) for Claude's panel
 with open(macbg.EV_FILE, "rb") as f:
     f.seek(ghost_offset)
     open(os.path.join(OUT, "ghost_events.jsonl"), "wb").write(f.read())
