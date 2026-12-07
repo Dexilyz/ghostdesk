@@ -10,6 +10,7 @@ import sys
 import time
 
 import AppKit
+import objc
 import Quartz
 from PyObjCTools import AppHelper
 
@@ -36,7 +37,7 @@ def screen_h():
 
 class Ghost(AppKit.NSObject):
     def init(self):
-        self = AppKit.NSObject.init(self)
+        self = objc.super(Ghost, self).init()
         img, self.hot = cursor_art.render(HEIGHT)
         self.size = (img.width + PAD, img.height + PAD)
         self.frames = [nsimage(cursor_art.render(HEIGHT, press=p / 4)[0]) for p in range(5)]
