@@ -452,23 +452,38 @@ class MacBG:
         return _NoRecorder()
 
     @staticmethod
-    def _caret(el, index):
-        """Screen point just under the text insertion point at `index` (None if the app can't say)."""
-        try:
-            rng = AX.AXValueCreate(AX.kAXValueCFRangeType, AX.CFRange(max(0, index - 1), 1 if index else 0))
+    def _caret_box(el, index):
+        """Text insertion point at `index` as (x, top, height) in screen points, or None."""
+        def bounds(i, n):
+            rng = AX.AXValueCreate(AX.kAXValueCFRangeType, AX.CFRange(i, n))
             err, v = AX.AXUIElementCopyParameterizedAttributeValue(el, "AXBoundsForRange", rng, None)
             if err or v is None:
                 return None
             ok, r = AX.AXValueGetValue(v, AX.kAXValueCGRectType, None)
-            if not ok or r.size.height <= 0:
-                return None
+            return r if ok and r.size.height > 0 else None
+        try:
             val = _text(_ax(el, "AXValue"))
-            if index and index <= len(val) and val[index - 1] == "\n":   # caret sits at the start of the next line
-                box = _rect(el) or [r.origin.x, 0, 0, 0]
-                return (box[0] + 8, r.origin.y + r.size.height * 1.8)
-            return (r.origin.x + (r.size.width if index else 0) + 2, r.origin.y + r.size.height * 0.8)
+            if not val:
+                b = _rect(el)
+                return (b[0] + 6, b[1] + 6, 16) if b else None
+            index = max(0, min(index, len(val)))
+            r = bounds(max(0, index - 1), 1)
+            if r is None:
+                return None
+            h = r.size.height
+            if index == 0:
+                return (r.origin.x, r.origin.y, h)
+            if val[index - 1] == "\n":                   # caret sits at the start of the next line
+                first = bounds(0, 1) or r
+                return (first.origin.x, r.origin.y + h, h)
+            return (r.origin.x + r.size.width, r.origin.y, h)
         except Exception:
             return None
+
+    @staticmethod
+    def _caret(el, index):
+        b = MacBG._caret_box(el, index)
+        return (b[0] + 2, b[1] + b[2] * 0.8) if b else None
 
     @staticmethod
     def _center(el):
@@ -513,16 +528,17 @@ class MacBG:
         cur = (_text(_ax(el, "AXValue")) if append else "") or ""
         if self._live() and text:
             wid = self.ref_win.get(ref)
+            extra = {"hwnd": int(wid)} if wid else {}
             x, y = self._caret(el, len(cur)) or self._center(el)
+            # the arrow clicks where typing starts and stays there; the caret turns orange and moves
             self._show(x, y, f"Пишу: {text[:80]}", click=True, wid=wid)
             step = min(0.06, 4.0 / max(1, len(text)))
-            for k in range(1, len(text) + 1):
-                AX.AXUIElementSetAttributeValue(el, "AXValue", cur + text[:k])
-                if k % 3 == 0 or text[k - 1] == "\n":   # the ghost follows the letters
-                    c = self._caret(el, len(cur) + k)
-                    if c:
-                        emit("move", x=int(c[0]), y=int(c[1]), text="", dur=0.12, **({"hwnd": int(wid)} if wid else {}))
-                        self._gpos = c
+            for k in range(0, len(text) + 1):
+                if k:
+                    AX.AXUIElementSetAttributeValue(el, "AXValue", cur + text[:k])
+                b = self._caret_box(el, len(cur) + k)
+                if b:
+                    emit("caret", x=round(b[0], 1), y=round(b[1], 1), h=round(b[2], 1), **extra)
                 time.sleep(step)
             if self.ref_win.get(ref):
                 self._rec().record(self.ref_win[ref], "typed", x, y, text, delay=0.15)

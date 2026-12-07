@@ -20,6 +20,8 @@ import cursor_art  # noqa: E402  (pure PIL drawing, shared with Windows)
 from macbg import EV_FILE, GHOST_ALIVE  # noqa: E402
 
 IDLE_HIDE = 25.0
+CARET_W = 2.5
+CARET_LINGER = 3.0
 HEIGHT = 30
 PAD = 8
 
@@ -54,6 +56,17 @@ class Ghost(AppKit.NSObject):
         self.view.setImage_(self.frames[0])
         w.setContentView_(self.view)
         self.win = w
+        # Claude's own text caret: a thin orange bar drawn over the app's caret while Claude types
+        cw = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            AppKit.NSMakeRect(0, 0, CARET_W, 16), AppKit.NSWindowStyleMaskBorderless, AppKit.NSBackingStoreBuffered, False)
+        cw.setOpaque_(False)
+        cw.setBackgroundColor_(AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.847, 0.353, 0.188, 1.0))
+        cw.setIgnoresMouseEvents_(True)
+        cw.setHasShadow_(False)
+        cw.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                  | AppKit.NSWindowCollectionBehaviorTransient)
+        self.caret_win = cw
+        self.caret = None         # (x, top, h, time) in screen points
         self.pos = None
         self.anim = None          # (start, end, t0, dur)
         self.press_t = 0.0
@@ -89,6 +102,8 @@ class Ghost(AppKit.NSObject):
                 self.anim = (self.pos or end, end, time.time(), max(0.05, e.get("dur", 0.4)))
             elif k == "click":
                 self.press_t = time.time()
+            elif k == "caret":
+                self.caret = (e["x"], e["y"], e["h"], time.time())
             elif k == "hide":
                 self.last_event = 0
 
@@ -108,7 +123,10 @@ class Ghost(AppKit.NSObject):
         if self.pos is None or time.time() - self.last_event > IDLE_HIDE:
             if self.win.isVisible():
                 self.win.orderOut_(None)
+            if self.caret_win.isVisible():
+                self.caret_win.orderOut_(None)
             return
+        self.draw_caret()
         p = min(1.0, max(0.0, 1 - abs(time.time() - self.press_t - 0.09) / 0.09))
         self.view.setImage_(self.frames[int(round(p * 4))])
         x, y = self.pos
@@ -118,6 +136,21 @@ class Ghost(AppKit.NSObject):
             self.win.orderWindow_relativeTo_(AppKit.NSWindowAbove, self.target)
         elif not self.win.isVisible():
             self.win.orderFront_(None)
+
+    def draw_caret(self):
+        c = self.caret
+        age = time.time() - c[3] if c else 99
+        # solid while letters arrive, then blinks like a normal caret for a little while
+        if age > CARET_LINGER or (age > 0.5 and int((age - 0.5) / 0.53) % 2 == 1):
+            if self.caret_win.isVisible():
+                self.caret_win.orderOut_(None)
+            return
+        x, top, h = c[0], c[1], c[2]
+        self.caret_win.setFrame_display_(((x - CARET_W / 2, screen_h() - top - h), (CARET_W, h)), True)
+        if self.target:
+            self.caret_win.orderWindow_relativeTo_(AppKit.NSWindowAbove, self.target)
+        else:
+            self.caret_win.orderFront_(None)
 
 
 def main():

@@ -1,9 +1,12 @@
-"""Builds the GhostDesk demo video from the recorded frames and the scenario's events:
-title card, smooth camera moves toward what matters, the user's real mouse drawn in (it never
-moves), the picture of Claude's hidden window as a corner inset, Russian captions with fades,
-end card. 1920x1080, 30 fps, H.264."""
+"""Builds the GhostDesk demo video: one calm, light, split-screen film.
+  left  - "Твой экран": the user's whole screen as recorded (their mouse never moves),
+  right - "Экран Claude": the window Claude is working in, even when it is hidden or covered,
+          with Claude's orange caret while it types and its arrow parked where it clicked.
+Title lines, big captions under the panels, an end card, and original music (music.py).
+    render_video.py <film dir> <out.mp4>          1920x1080, 30 fps, H.264 + AAC"""
 import bisect
 import json
+import math
 import os
 import subprocess
 import sys
@@ -11,212 +14,405 @@ import sys
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import music  # noqa: E402
+
 SRC = sys.argv[1]
 OUT_MP4 = sys.argv[2]
 VW, VH, FPS = 1920, 1080, 30
-INTRO, OUTRO, XF = 3.2, 3.6, 0.6
-BG = (20, 20, 19)
-ORANGE = (216, 90, 48)
+INTRO, OUTRO = 3.8, 5.0
+BG = (245, 245, 247)
+INK = (29, 29, 31)
+GREY = (134, 134, 139)
+ORANGE = (217, 119, 87)          # Claude
+ORANGE_DEEP = (204, 85, 48)
+PANEL_BG = (232, 232, 237)
+PW, PH = 872, 490
+PY = 214
+PX_L, PX_R = 60, VW - 60 - PW
+RADIUS = 26
 
-frames = [json.loads(x) for x in open(os.path.join(SRC, "frames.jsonl"))]
-events = [json.loads(x) for x in open(os.path.join(SRC, "events.jsonl"))]
+
+def rd(name):
+    p = os.path.join(SRC, name)
+    return [json.loads(x) for x in open(p, encoding="utf-8") if x.strip()] if os.path.exists(p) else []
+
+
+frames = rd("frames.jsonl")
+cframes = rd("claude.jsonl")
+events = rd("events.jsonl")
+ghost = rd("ghost_events.jsonl")
 ft = [f["t"] for f in frames]
-t_start = next(e["t"] for e in events if e["kind"] == "start") - 0.4
+t_start = next(e["t"] for e in events if e["kind"] == "start") - 0.3
 t_end = next(e["t"] for e in events if e["kind"] == "end")
+BODY = t_end - t_start
+TOTAL = INTRO + BODY + OUTRO
+
+try:
+    from AppKit import NSScreen
+    PT_W = NSScreen.mainScreen().frame().size.width
+except Exception:  # noqa: BLE001  (rendering off the Mac, for tests)
+    PT_W = frames[0]["w"]
+SCALE = frames[0]["w"] / PT_W
 
 
-def font(size, bold=False):
-    for p in (["/System/Library/Fonts/HelveticaNeue.ttc"] +
-              ["/System/Library/Fonts/Supplemental/Arial Unicode.ttf", "/Library/Fonts/Arial Unicode.ttf"]):
+# ------------------------------------------------------------------ type
+def font(size, weight="regular"):
+    want = {"regular": ("Regular",), "medium": ("Medium", "Regular"), "semibold": ("Semibold", "Bold"),
+            "bold": ("Bold", "Semibold")}[weight]
+    try:
+        f = ImageFont.truetype("/System/Library/Fonts/SFNS.ttf", size)
+        names = [n.decode() if isinstance(n, bytes) else n for n in f.get_variation_names()]
+        for w in want:
+            if w in names:
+                f.set_variation_by_name(w)
+                return f
+        return f
+    except Exception:  # noqa: BLE001
+        pass
+    heavy = weight in ("semibold", "bold")
+    for p, idx in (("/System/Library/Fonts/HelveticaNeue.ttc", 1 if heavy else 0),
+                   ("C:/Windows/Fonts/seguisb.ttf" if heavy else "C:/Windows/Fonts/segoeui.ttf", 0),
+                   ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0)):
         try:
-            return ImageFont.truetype(p, size, index=1 if (bold and p.endswith(".ttc")) else 0)
+            return ImageFont.truetype(p, size, index=idx)
         except OSError:
             continue
     return ImageFont.load_default()
 
 
-F_CAP, F_TITLE, F_SUB, F_LBL = font(40), font(110, True), font(42), font(26)
+F_HERO = font(104, "semibold")
+F_CAP = font(54, "semibold")
+F_HEAD = font(30, "semibold")
+F_SIDE = font(26, "regular")
+F_TITLE = font(128, "bold")
+F_SUB = font(44, "medium")
+F_SMALL = font(30, "regular")
+F_HOLD = font(30, "medium")
 
-# screen points -> frame pixels (Retina gives 2x)
-from AppKit import NSScreen  # noqa: E402
-PT_W = NSScreen.mainScreen().frame().size.width
-SCALE = frames[0]["w"] / PT_W
 
-
-def smooth(x):
+def ease(x):
     x = max(0.0, min(1.0, x))
     return x * x * (3 - 2 * x)
 
 
-# ------------------------------------------------------------------ timelines
-caps = [e for e in events if e["kind"] == "caption"]
-pips = [e for e in events if e["kind"] in ("pip", "pip_off")]
+def ease_out(x):
+    x = max(0.0, min(1.0, x))
+    return 1 - (1 - x) ** 3
 
 
-def camera(t):
-    """(cx, cy, zoom) in frame pixels, eased between caption focuses over 1.4 s."""
-    fw, fh = frames[0]["w"], frames[0]["h"]
-    prev = (fw / 2, fh / 2, 1.0)
-    for c in caps:
-        tgt = (c["focus"][0] * SCALE, c["focus"][1] * SCALE, c["zoom"])
-        if t < c["t"]:
-            break
-        k = smooth((t - c["t"]) / 1.4)
-        cur = tuple(a + (b - a) * k for a, b in zip(prev, tgt))
-        prev = cur if k < 1 else tgt
-    return prev
+def mix(c1, c2, a):
+    return tuple(int(round(p + (q - p) * a)) for p, q in zip(c1, c2))
 
 
-def caption_at(t):
-    cur = None
-    for i, c in enumerate(caps):
-        if c["t"] <= t:
-            nxt = caps[i + 1]["t"] if i + 1 < len(caps) else t_end + 0.3
-            cur = (c["text"], min(1.0, (t - c["t"]) / 0.35, max(0.0, (nxt - t) / 0.3)))
-    return cur
+def text(d, xy, s, f, color, a=1.0, anchor="mm", bg=BG):
+    if a > 0.004:
+        d.text(xy, s, font=f, fill=mix(bg, color, a), anchor=anchor)
 
 
-pip_cache = {}
+# ------------------------------------------------------------------ static stage
+def round_mask(w, h, r):
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, w - 1, h - 1), r, fill=255)
+    return m
 
 
-def pip_at(t):
-    cur = None
-    for e in pips:
-        if e["t"] <= t:
-            cur = e if e["kind"] == "pip" else None
-    return cur
+PANEL_MASK = round_mask(PW, PH, RADIUS)
 
 
-def frame_at(t):
-    i = max(0, bisect.bisect_right(ft, t) - 1)
-    return frames[i]
-
-
-# ------------------------------------------------------------------ drawing
-def mouse_arrow(d, x, y, s=1.0):
-    p = [(0, 0), (0, 26), (6, 20), (11, 31), (16, 29), (11, 18), (19, 18)]
-    pts = [(x + px * s, y + py * s) for px, py in p]
-    d.polygon(pts, fill=(0, 0, 0), outline=(255, 255, 255))
-    d.line(pts + [pts[0]], fill=(255, 255, 255), width=max(1, int(2 * s)))
-
-
-def rounded(img, r):
-    m = Image.new("L", img.size, 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, img.width - 1, img.height - 1), r, fill=255)
-    out = img.convert("RGBA")
-    out.putalpha(m)
-    return out
-
-
-def card(title, sub, sub2=None):
+def stage():
     im = Image.new("RGB", (VW, VH), BG)
+    sh = Image.new("L", (VW, VH), 0)
+    ds = ImageDraw.Draw(sh)
+    for x in (PX_L, PX_R):
+        ds.rounded_rectangle((x + 4, PY + 22, x + PW - 4, PY + PH + 26), RADIUS, fill=70)
+    sh = sh.filter(ImageFilter.GaussianBlur(26))
+    im.paste(Image.new("RGB", (VW, VH), (160, 160, 170)), (0, 0), sh)
     d = ImageDraw.Draw(im)
-    # Claude's cursor mark
-    p = [(0, 0), (0, 26), (6, 20), (11, 31), (16, 29), (11, 18), (19, 18)]
-    s, ox, oy = 4.2, VW / 2 - 40, VH / 2 - 250
-    d.polygon([(ox + x * s, oy + y * s) for x, y in p], fill=ORANGE)
-    d.text((VW / 2, VH / 2 + 10), title, font=F_TITLE, fill=(245, 244, 238), anchor="mm")
-    d.text((VW / 2, VH / 2 + 110), sub, font=F_SUB, fill=(190, 188, 180), anchor="mm")
-    if sub2:
-        d.text((VW / 2, VH / 2 + 175), sub2, font=F_SUB, fill=ORANGE, anchor="mm")
+    for x, label, dot in ((PX_L, "Твой экран", (142, 142, 147)), (PX_R, "Экран Claude", ORANGE)):
+        d.ellipse((x + 4, PY - 52, x + 20, PY - 36), fill=dot)
+        d.text((x + 32, PY - 44), label, font=F_HEAD, fill=INK, anchor="lm")
     return im
 
 
-INTRO_IMG = card("GhostDesk", "Claude работает в программах на Mac — в фоне, не мешая тебе")
-OUTRO_IMG = card("GhostDesk", "Windows и macOS · расширение для Claude", "github.com/Dexilyz/ghostdesk")
+STAGE = stage()
 
 
-_img_cache = {}
+# ------------------------------------------------------------------ timelines
+caps = [e for e in events if e["kind"] == "caption"]
+wins = [e for e in events if e["kind"] == "claude_win"]
+carets = sorted([dict(e, t=e["t"]) for e in events if e["kind"] == "claude_caret"] +
+                [dict(e, t=e["ts"], wid=e.get("hwnd")) for e in ghost if e["kind"] == "caret"],
+                key=lambda e: e["t"])
+moves = [dict(e, t=e["ts"], wid=e.get("hwnd")) for e in ghost if e["kind"] in ("move", "click")]
+caret_t = [c["t"] for c in carets]
 
 
-def load(name):
-    if name not in _img_cache:
-        if len(_img_cache) > 8:
-            _img_cache.pop(next(iter(_img_cache)))
-        _img_cache[name] = Image.open(os.path.join(SRC, "frames", name)).convert("RGB")
-    return _img_cache[name]
+def camera(t):
+    """(cx, cy, zoom) in frame pixels for the user's panel, eased between caption focuses."""
+    fw, fh = frames[0]["w"], frames[0]["h"]
+    prev = (fw / 2, fh / 2, 1.0)
+    for c in caps:
+        if t < c["t"]:
+            break
+        tgt = (c["focus"][0] * SCALE, c["focus"][1] * SCALE, c["zoom"])
+        k = ease((t - c["t"]) / 1.6)
+        prev = tuple(a + (b - a) * k for a, b in zip(prev, tgt))
+    return prev
 
 
-def footage(t):
-    i = max(0, bisect.bisect_right(ft, t) - 1)
-    f = frames[i]
-    img = load(f["f"])
-    if i + 1 < len(frames) and frames[i + 1]["t"] > f["t"]:
-        k = (t - f["t"]) / (frames[i + 1]["t"] - f["t"])
-        if 0.15 < k < 0.85:
-            img = Image.blend(img, load(frames[i + 1]["f"]), k)
+def captions_at(t):
+    """[(text, alpha, rise)] - the current caption fading/rising in, the previous one fading out."""
+    out = []
+    for i, c in enumerate(caps):
+        nxt = caps[i + 1]["t"] if i + 1 < len(caps) else t_end + 0.2
+        if c["t"] - 0.05 <= t < nxt + 0.35:
+            a_in = ease_out((t - c["t"]) / 0.55)
+            a_out = 1 - ease((t - nxt) / 0.35) if t >= nxt else 1.0
+            out.append((c["text"], a_in * a_out, (1 - a_in) * 22))
+    return out
+
+
+def win_at(t):
+    """(current claude_win event, previous one, crossfade 0..1)"""
+    cur = prev = None
+    for e in wins:
+        if e["t"] <= t:
+            prev, cur = cur, e
+    k = ease((t - cur["t"]) / 0.6) if cur else 1.0
+    return cur, prev, k
+
+
+# ------------------------------------------------------------------ images
+_cache = {}
+
+
+def load(path):
+    if path not in _cache:
+        if len(_cache) > 24:
+            _cache.pop(next(iter(_cache)))
+        _cache[path] = Image.open(path).convert("RGB")
+    return _cache[path]
+
+
+def blended(lst, times, t, folder):
+    i = max(0, bisect.bisect_right(times, t) - 1)
+    f = lst[i]
+    img = load(os.path.join(SRC, folder, f["f"]))
+    if i + 1 < len(lst) and lst[i + 1]["t"] > f["t"]:
+        k = (t - f["t"]) / (lst[i + 1]["t"] - f["t"])
+        if 0.12 < k < 0.88:
+            img = Image.blend(img, load(os.path.join(SRC, folder, lst[i + 1]["f"])), k)
+    return img, f
+
+
+def mouse_arrow(d, x, y, s=1.0, fill=(0, 0, 0), edge=(255, 255, 255)):
+    p = [(0, 0), (0, 26), (6, 20), (11, 31), (16, 29), (11, 18), (19, 18)]
+    pts = [(x + px * s, y + py * s) for px, py in p]
+    d.polygon(pts, fill=fill)
+    d.line(pts + [pts[0]], fill=edge, width=max(1, round(1.6 * s)), joint="curve")
+
+
+def user_panel(t):
+    img, f = blended(frames, ft, t, "frames")
     img = img.copy()
-    d = ImageDraw.Draw(img)
-    mouse_arrow(d, f["mx"] * SCALE, f["my"] * SCALE, SCALE)
+    mouse_arrow(ImageDraw.Draw(img), f["mx"] * SCALE, f["my"] * SCALE, SCALE)
     cx, cy, z = camera(t)
-    cw, ch = img.width / z, img.width / z * VH / VW
+    cw = img.width / z
+    ch = cw * PH / PW
     if ch > img.height / z:
         ch = img.height / z
-        cw = ch * VW / VH
+        cw = ch * PW / PH
     x0 = min(max(0, cx - cw / 2), img.width - cw)
     y0 = min(max(0, cy - ch / 2), img.height - ch)
-    view = img.resize((VW, VH), Image.LANCZOS, box=(x0, y0, x0 + cw, y0 + ch))
-    view = view.convert("RGBA")
+    return img.resize((PW, PH), Image.LANCZOS, box=(x0, y0, x0 + cw, y0 + ch))
 
-    pe = pip_at(t)
-    if pe:
-        if pe["path"] not in pip_cache:
-            p = Image.open(pe["path"]).convert("RGB")
-            w = 560
-            p = p.resize((w, int(p.height * w / p.width)), Image.LANCZOS)
-            pip_cache[pe["path"]] = rounded(p, 16)
-        p = pip_cache[pe["path"]]
-        px, py = VW - p.width - 48, 64
-        sh = Image.new("RGBA", (p.width + 60, p.height + 60), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).rounded_rectangle((30, 34, p.width + 30, p.height + 34), 18, fill=(0, 0, 0, 150))
-        view.alpha_composite(sh.filter(ImageFilter.GaussianBlur(14)), (px - 30, py - 30))
-        frame = Image.new("RGBA", (p.width + 8, p.height + 8), (0, 0, 0, 0))
-        ImageDraw.Draw(frame).rounded_rectangle((0, 0, p.width + 7, p.height + 7), 20, fill=ORANGE + (255,))
-        view.alpha_composite(frame, (px - 4, py - 4))
-        view.alpha_composite(p, (px, py))
-        lbl = pe.get("label", "")
-        d2 = ImageDraw.Draw(view)
-        tw = d2.textlength(lbl, font=F_LBL)
-        d2.rounded_rectangle((px, py + p.height + 14, px + tw + 32, py + p.height + 58), 22, fill=(20, 20, 19, 230))
-        d2.text((px + 16, py + p.height + 36), lbl, font=F_LBL, fill=(250, 236, 231), anchor="lm")
 
-    c = caption_at(t)
-    if c and c[1] > 0:
-        text, a = c
-        layer = Image.new("RGBA", (VW, VH), (0, 0, 0, 0))
-        d3 = ImageDraw.Draw(layer)
-        tw = d3.textlength(text, font=F_CAP)
-        x0c, y0c = VW / 2 - tw / 2 - 40, VH - 150
-        d3.rounded_rectangle((x0c, y0c, x0c + tw + 80, y0c + 84), 42, fill=(20, 20, 19, int(225 * a)),
-                             outline=ORANGE + (int(255 * a),), width=3)
-        d3.text((VW / 2, y0c + 42), text, font=F_CAP, fill=(245, 244, 238, int(255 * a)), anchor="mm")
-        view.alpha_composite(layer)
-    return view.convert("RGB")
+cby = {}
+for f in cframes:
+    cby.setdefault(f["wid"], []).append(f)
+cbt = {w: [f["t"] for f in lst] for w, lst in cby.items()}
+_shadow = {}
+
+
+def window_shadow(w, h):
+    key = (w, h)
+    if key not in _shadow:
+        m = Image.new("L", (w + 120, h + 120), 0)
+        ImageDraw.Draw(m).rounded_rectangle((60, 74, w + 60, h + 74), 16, fill=95)
+        _shadow[key] = m.filter(ImageFilter.GaussianBlur(22))
+    return _shadow[key]
+
+
+def placeholder(t):
+    im = Image.new("RGB", (PW, PH), PANEL_BG)
+    d = ImageDraw.Draw(im)
+    pulse = 0.5 + 0.5 * math.sin(t * 2.4)
+    r = 9 + 3 * pulse
+    d.ellipse((PW / 2 - r, PH / 2 - 44 - r, PW / 2 + r, PH / 2 - 44 + r), fill=mix(PANEL_BG, ORANGE, 0.55 + 0.45 * pulse))
+    text(d, (PW / 2, PH / 2 + 12), "Claude ждёт задачу", F_HOLD, GREY, bg=PANEL_BG)
+    return im
+
+
+def claude_content(wev, t):
+    """The window Claude works in, on a soft backdrop, with its caret and arrow drawn on top."""
+    if not wev or wev["wid"] not in cby:
+        return placeholder(t)
+    wid = wev["wid"]
+    lst, times = cby[wid], cbt[wid]
+    img, f = blended(lst, times, max(t, times[0]), "claude")
+    rx, ry, rw, rh = f["rect"]
+    px_per_pt = f["w"] / max(1, rw)
+    d_scale = min(PW * 0.86 / f["w"], PH * 0.84 / f["h"])
+    dw, dh = max(1, round(f["w"] * d_scale)), max(1, round(f["h"] * d_scale))
+    ox, oy = (PW - dw) // 2, (PH - dh) // 2 + 6
+    im = Image.new("RGB", (PW, PH), PANEL_BG)
+    im.paste(Image.new("RGB", (dw + 120, dh + 120), (150, 150, 160)), (ox - 60, oy - 60), window_shadow(dw, dh))
+    im.paste(img.resize((dw, dh), Image.LANCZOS), (ox, oy), round_mask(dw, dh, max(6, round(11 * d_scale * px_per_pt))))
+    d = ImageDraw.Draw(im)
+    k = d_scale * px_per_pt
+
+    def at(x, y):
+        return ox + (x - rx) * k, oy + (y - ry) * k
+
+    # Claude's arrow: glides to where it clicks, then stays put while the text is typed
+    mv = [m for m in moves if m.get("wid") == wid and m["t"] <= t]
+    if mv:
+        last = mv[-1]
+        prev = mv[-2] if len(mv) > 1 else None
+        dur = max(0.05, last.get("dur", 0.3))
+        a = ease((t - last["t"]) / dur)
+        x0, y0 = (prev["x"], prev["y"]) if prev else (last["x"] - 40, last["y"] + 30)
+        gx, gy = x0 + (last["x"] - x0) * a, y0 + (last["y"] - y0) * a
+        clicks = [m for m in mv if m["kind"] == "click" and t - m["t"] < 0.5]
+        for c in clicks:
+            q = (t - c["t"]) / 0.5
+            cxp, cyp = at(c["x"], c["y"])
+            rr = 6 + 26 * ease_out(q)
+            d.ellipse((cxp - rr, cyp - rr, cxp + rr, cyp + rr), outline=mix((255, 255, 255), ORANGE, 1 - q), width=3)
+        ax_, ay_ = at(gx, gy)
+        mouse_arrow(d, ax_, ay_, 1.05, fill=ORANGE, edge=(255, 255, 255))
+
+    # Claude's caret: solid while typing, blinks for a moment after, then gone
+    i = bisect.bisect_right(caret_t, t) - 1
+    while i >= 0 and carets[i].get("wid") not in (wid, None):
+        i -= 1
+    if i >= 0 and t - carets[i]["t"] < 3.0:
+        c = carets[i]
+        idle = t - c["t"]
+        if idle < 0.5 or (idle - 0.5) % 1.06 < 0.53:
+            x, y = at(c["x"], c["y"])
+            h = c["h"] * k
+            w = max(3, round(2.6 * k))
+            d.rounded_rectangle((x - w / 2, y, x + w / 2, y + h), w / 2, fill=ORANGE_DEEP)
+    return im
+
+
+def claude_panel(t):
+    cur, prev, k = win_at(t)
+    seg = cur["t"] if cur else t_start
+    z = 1.0 + 0.035 * ease((t - seg) / 9.0)            # slow push-in on every window
+    now = claude_content(cur, t)
+    if k < 1 and prev is not None:
+        now = Image.blend(claude_content(prev, t), now, k)
+    elif k < 1:
+        now = Image.blend(placeholder(t), now, k)
+    if z > 1.0005:
+        cw, ch = PW / z, PH / z
+        now = now.resize((PW, PH), Image.BICUBIC, box=((PW - cw) / 2, (PH - ch) / 2, (PW + cw) / 2, (PH + ch) / 2))
+    return now, cur, prev, k
+
+
+def body(t):
+    im = STAGE.copy()
+    im.paste(user_panel(t), (PX_L, PY), PANEL_MASK)
+    cp, cur, prev, k = claude_panel(t)
+    im.paste(cp, (PX_R, PY), PANEL_MASK)
+    d = ImageDraw.Draw(im)
+    # what Claude is looking at, top right above its panel
+    if cur:
+        text(d, (PX_R + PW - 4, PY - 44), cur["label"], F_SIDE, GREY, k, anchor="rm")
+    if prev and k < 1:
+        text(d, (PX_R + PW - 4, PY - 44), prev["label"], F_SIDE, GREY, 1 - k, anchor="rm")
+    for s, a, rise in captions_at(t):
+        text(d, (VW / 2, PY + PH + 150 + rise), s, F_CAP, INK, a)
+    return im
+
+
+# ------------------------------------------------------------------ title and end card
+def intro(tt):
+    im = Image.new("RGB", (VW, VH), BG)
+    d = ImageDraw.Draw(im)
+    out = 1 - ease((tt - (INTRO - 1.0)) / 0.55)
+    for i, (s, col, at) in enumerate((("Один Mac.", INK, 0.35), ("Два экрана.", ORANGE_DEEP, 1.15))):
+        a = ease_out((tt - at) / 0.8) * out
+        text(d, (VW / 2, VH / 2 - 62 + i * 128 + (1 - ease_out((tt - at) / 0.8)) * 26), s, F_HERO, col, a)
+    return im
+
+
+def claude_mark(d, cx, cy, s, a):
+    p = [(0, 0), (0, 26), (6, 20), (11, 31), (16, 29), (11, 18), (19, 18)]
+    d.polygon([(cx - 9.5 * s + x * s, cy - 15.5 * s + y * s) for x, y in p], fill=mix(BG, ORANGE, a))
+
+
+def outro(tt):
+    im = Image.new("RGB", (VW, VH), BG)
+    d = ImageDraw.Draw(im)
+
+    def a(at, dur=0.7):
+        return ease_out((tt - at) / dur)
+
+    claude_mark(d, VW / 2, VH / 2 - 250 + (1 - a(0.2)) * 20, 3.4, a(0.2))
+    text(d, (VW / 2, VH / 2 - 70 + (1 - a(0.45)) * 24), "GhostDesk", F_TITLE, INK, a(0.45))
+    text(d, (VW / 2, VH / 2 + 50 + (1 - a(0.9)) * 18), "Claude работает в фоне. Не мешая тебе.", F_SUB, GREY, a(0.9))
+    text(d, (VW / 2, VH / 2 + 160), "Windows  ·  macOS", F_SMALL, INK, a(1.5))
+    text(d, (VW / 2, VH / 2 + 212), "github.com/Dexilyz/ghostdesk", F_SMALL, ORANGE_DEEP, a(1.8))
+    return im
+
+
+def zoomed(img, z):
+    """Scale the whole frame about its centre over the plain background (for the reveal)."""
+    if abs(z - 1) < 1e-3:
+        return img
+    w, h = round(VW * z), round(VH * z)
+    small = img.resize((w, h), Image.BICUBIC)
+    out = Image.new("RGB", (VW, VH), BG)
+    out.paste(small, ((VW - w) // 2, (VH - h) // 2))
+    return out
 
 
 # ------------------------------------------------------------------ encode
+wav = os.path.splitext(OUT_MP4)[0] + "-music.wav"
+music.make(TOTAL, INTRO, OUTRO, wav)
 ff = imageio_ffmpeg.get_ffmpeg_exe()
-enc = subprocess.Popen([ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{VW}x{VH}",
-                        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
-                        "-pix_fmt", "yuv420p", "-movflags", "+faststart", OUT_MP4], stdin=subprocess.PIPE)
-body = t_end - t_start
-total = INTRO + body + OUTRO
-n = int(total * FPS)
+enc = subprocess.Popen([ff, "-y", "-loglevel", "error",
+                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{VW}x{VH}", "-r", str(FPS), "-i", "-",
+                        "-i", wav,
+                        "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", OUT_MP4],
+                       stdin=subprocess.PIPE)
+REVEAL = 0.9
+n = int(TOTAL * FPS)
+blank = Image.new("RGB", (VW, VH), BG)
 for i in range(n):
     tt = i / FPS
-    if tt < INTRO - XF:
-        img = INTRO_IMG
-    elif tt < INTRO:
-        img = Image.blend(INTRO_IMG, footage(t_start), smooth((tt - (INTRO - XF)) / XF))
-    elif tt < INTRO + body:
-        img = footage(t_start + tt - INTRO)
-    elif tt < INTRO + body + XF:
-        img = Image.blend(footage(t_end), OUTRO_IMG, smooth((tt - INTRO - body) / XF))
+    if tt < INTRO - 0.35:
+        img = intro(tt)
+    elif tt < INTRO - 0.35 + REVEAL:                      # the two screens rise into place
+        q = ease((tt - (INTRO - 0.35)) / REVEAL)
+        b = zoomed(body(t_start + max(0.0, tt - INTRO)), 0.965 + 0.035 * q)
+        img = Image.blend(blank, b, q)
+    elif tt < INTRO + BODY:
+        img = body(t_start + tt - INTRO)
+    elif tt < INTRO + BODY + 0.8:                          # and settle away
+        q = ease((tt - INTRO - BODY) / 0.8)
+        img = Image.blend(zoomed(body(t_end), 1 - 0.02 * q), blank, q)
     else:
-        img = OUTRO_IMG
+        img = outro(tt - INTRO - BODY - 0.8)
     enc.stdin.write(img.tobytes())
     if i % 150 == 0:
         print(f"{i}/{n}", flush=True)
 enc.stdin.close()
 enc.wait()
-print("video", OUT_MP4, round(total, 1), "s")
+os.remove(wav)
+print("video", OUT_MP4, round(TOTAL, 1), "s")
