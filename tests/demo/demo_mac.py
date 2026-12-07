@@ -66,6 +66,26 @@ def pid_of(name):
     return int(out[-1]) if out else None
 
 
+def glide_mouse(x, y, dur=0.8):
+    m = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+    n = max(1, int(dur * 60))
+    for i in range(1, n + 1):
+        k = i / n
+        k = k * k * (3 - 2 * k)
+        Quartz.CGWarpMouseCursorPosition(Quartz.CGPoint(m.x + (x - m.x) * k, m.y + (y - m.y) * k))
+        time.sleep(dur / n)
+
+
+def user_click_at(x, y, dur=0.8):
+    """The person at the computer: glides their real mouse to (x, y) and clicks there."""
+    glide_mouse(x, y, dur)
+    ev("user_click", x=x, y=y)
+    for kind in (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
+        e = Quartz.CGEventCreateMouseEvent(None, kind, Quartz.CGPoint(x, y), Quartz.kCGMouseButtonLeft)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
+        time.sleep(0.06)
+
+
 def activate(pid):
     AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid).activateWithOptions_(
         AppKit.NSApplicationActivateIgnoringOtherApps)
@@ -221,7 +241,8 @@ caption("Оранжевая каретка — это пишет Claude. Тво�
 time.sleep(3.2)
 
 # ------------------------------------------------------------------ 4. the user switches to the notes
-caption("Переключишься — увидишь, как он пишет.", focus=[nx + nw * 0.35, ny + nh * 0.35], zoom=1.5)
+caption("Переключишься — увидишь, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
+user_click_at(nx + nw * 0.5, ny + 12)          # the person clicks the notes' title bar
 activate(te_pid)
 time.sleep(1.4)
 user.set_text(ua["ref"], "- записаться к стоматологу\n", append=True)
@@ -229,7 +250,9 @@ time.sleep(2.6)
 
 # ------------------------------------------------------------------ 5. back to the stream
 caption("Вернулся к эфиру. Claude продолжает.")
+user_click_at(cx + cw * 0.5, cy + 12)          # and back to the stream
 activate(chrome_pid)
+glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
 time.sleep(1.2)
 user.set_text(ua["ref"], "Готово: 4 дела в списке\n", append=True)
 time.sleep(2.6)

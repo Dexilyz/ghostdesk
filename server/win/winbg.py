@@ -600,11 +600,59 @@ class WinBG:
         hwnd = win or el.CurrentNativeWindowHandle or win32gui.WindowFromPoint((cx, cy))
         self.post_click_screen(hwnd, cx, cy, show=False)
 
+    def _setter(self, el, p):
+        """How to put text into a field without its window coming forward.
+        UI Automation's SetValue on classic Win32 edit boxes focuses them, and that raises and
+        activates their window over whatever the user is doing. Those get WM_SETTEXT instead (plus
+        EM_SETMODIFY, so the app still knows there are unsaved changes). Anything else uses
+        SetValue, and if its window still jumps to the front it is put straight back."""
+        hwnd = 0
+        try:
+            hwnd = el.CurrentNativeWindowHandle or 0
+        except Exception:
+            pass
+        cls = win32gui.GetClassName(hwnd).lower() if hwnd else ""
+        # classic edit boxes only: Win11 Notepad's RichEditD2DPT keeps its own unsaved-state logic
+        if cls == "edit" or cls.startswith(("richedit20", "richedit50")) or cls in ("tmemo", "tedit"):
+            def put(value):
+                win32gui.SendMessage(hwnd, win32con.WM_SETTEXT, 0, value)
+                win32gui.SendMessage(hwnd, 0x00B9, 1, 0)        # EM_SETMODIFY: still unsaved
+                n = len(value)
+                win32gui.SendMessage(hwnd, 0x00B1, n, n)        # EM_SETSEL: caret at the end
+            return put
+        if self.desktop:
+            return p.SetValue
+
+        def put(value):
+            fg = win32gui.GetForegroundWindow()
+            p.SetValue(value)
+            now = win32gui.GetForegroundWindow()
+            if fg and now != fg and win32gui.IsWindow(fg):
+                self._give_back(fg, now)
+        return put
+
+    @staticmethod
+    def _give_back(fg, thief):
+        """The user's window lost the foreground to ours: put theirs back on top, ours behind it."""
+        flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
+        try:
+            win32gui.SetWindowPos(thief, fg, 0, 0, 0, 0, flags)
+            cur = win32api.GetCurrentThreadId()
+            other = win32process.GetWindowThreadProcessId(thief)[0]
+            ctypes.windll.user32.AttachThreadInput(cur, other, True)
+            try:
+                win32gui.SetForegroundWindow(fg)
+            finally:
+                ctypes.windll.user32.AttachThreadInput(cur, other, False)
+        except Exception:
+            pass
+
     def set_text(self, ref, text, append=False):
         el = self.element(ref)
         p = self._pattern(el, P_VALUE, UIA.IUIAutomationValuePattern)
         if p and not p.CurrentIsReadOnly:
             cur = (p.CurrentValue if append else "") or ""
+            put = self._setter(el, p)
             if self._live() and text:
                 # type it letter by letter so the user can watch it appear: the cursor clicks once
                 # where the text goes and stays there, Claude's orange caret runs along the text
@@ -615,7 +663,7 @@ class WinBG:
                 step = min(0.06, 4.0 / max(1, len(text)))
                 for i in range(0, len(text) + 1):
                     if i:
-                        p.SetValue(cur + text[:i])
+                        put(cur + text[:i])
                     if extra:
                         b = self._caret_box(el, None)
                         if b:
@@ -624,7 +672,7 @@ class WinBG:
                 if not self.desktop and self.ref_win.get(ref):
                     self._rec().record(self.ref_win[ref], "typed", x, y, text, delay=0.15)
                 return "value set (typed visibly)"
-            p.SetValue(cur + text)
+            put(cur + text)
             return "value set"
         try:
             lp = self._pattern(el, P_LEGACY, UIA.IUIAutomationLegacyIAccessiblePattern)

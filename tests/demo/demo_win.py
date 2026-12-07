@@ -84,6 +84,42 @@ def activate(h):
         win32api.keybd_event(0x12, 0, 2, 0)
 
 
+def glide_mouse(x, y, dur=0.8):
+    x0, y0 = win32api.GetCursorPos()
+    n = max(1, int(dur * 60))
+    for i in range(1, n + 1):
+        k = i / n
+        k = k * k * (3 - 2 * k)
+        win32api.SetCursorPos((int(x0 + (x - x0) * k), int(y0 + (y - y0) * k)))
+        time.sleep(dur / n)
+
+
+def user_click_at(x, y, dur=0.8):
+    """The person at the computer: glides their real mouse to (x, y) and clicks there."""
+    glide_mouse(x, y, dur)
+    ev("user_click", x=x, y=y)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    time.sleep(0.06)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+
+def report_front(label):
+    """Proof for the log: which window is in front, is Chrome still above the notes, the ghost."""
+    fg = win32gui.GetForegroundWindow()
+    z, h = [], win32gui.GetTopWindow(0)
+    while h:
+        if h in (notes_win, chrome_win):
+            z.append("notes" if h == notes_win else "chrome")
+        h = win32gui.GetWindow(h, win32con.GW_HWNDNEXT)
+    ghosts = []
+
+    def cb(h, _):
+        if win32gui.GetClassName(h) == "ClaudeGhostCursor":
+            ghosts.append((win32gui.GetWindowText(h), bool(win32gui.IsWindowVisible(h)), win32gui.GetWindowRect(h)))
+    win32gui.EnumWindows(cb, None)
+    print(f"[{label}] front: {win32gui.GetWindowText(fg)!r}  order: {z}  ghost: {ghosts}", flush=True)
+
+
 def frame_rect(h):
     """The visible frame (without the invisible resize borders) in screen pixels."""
     r = wt.RECT()
@@ -144,7 +180,7 @@ def type_hidden(el, wid, text, per_char=0.085, at_char=None):
 # ------------------------------------------------------------------ the user's own setup
 os.makedirs(r"C:\gd-demo", exist_ok=True)
 notes = r"C:\gd-demo\Заметки.txt"
-with open(notes, "w", encoding="utf-8-sig") as f:
+with open(notes, "w", encoding="utf-8-sig", newline="") as f:
     f.write("Список на выходные\r\n\r\n- купить молоко")
 subprocess.Popen(["notepad.exe", notes])
 notes_win = wait_window("Заметки")
@@ -207,22 +243,28 @@ ev("claude_win", wid=notes_win, label="Твои заметки · за окно�
 caption("Он дописывает твои заметки. Они за окном Chrome.")
 time.sleep(1.4)
 ua = (user.find(notes_win, type="Edit") or user.find(notes_win, type="Document"))[0]
+report_front("before Claude types behind Chrome")
+threading.Timer(1.6, report_front, args=("while Claude types",)).start()
 user.set_text(ua["ref"], "\r\n- забрать посылку\r\n- позвонить бабушке", append=True)
+report_front("after Claude typed behind Chrome")
 caption("Оранжевая каретка — это пишет Claude. Твоя мышь на месте.",
         focus=[cx + cw * 0.55, cy + ch * 0.45], zoom=1.35)
 time.sleep(3.2)
 
 # ------------------------------------------------------------------ 4. the user switches to the notes
-caption("Переключишься — увидишь, как он пишет.", focus=[nx + nw * 0.35, ny + nh * 0.35], zoom=1.5)
-activate(notes_win)
-time.sleep(1.4)
+caption("Переключишься — увидишь, как он пишет.", focus=[nx + nw * 0.24, ny + nh * 0.22], zoom=2.3)
+user_click_at(nx + nw * 0.5, ny + 14)          # the person clicks the notes' title bar
+time.sleep(1.2)
+threading.Timer(1.2, report_front, args=("the person watches Claude type",)).start()
 user.set_text(ua["ref"], "\r\n- записаться к стоматологу", append=True)
 time.sleep(2.6)
 
 # ------------------------------------------------------------------ 5. back to the stream
 caption("Вернулся к эфиру. Claude продолжает.")
-activate(chrome_win)
-time.sleep(1.2)
+user_click_at(cx + cw * 0.5, cy + 14)          # and back to the stream
+glide_mouse(cx + cw * 0.55, cy + ch * 0.45, 0.6)
+time.sleep(0.4)
+report_front("back on the stream")
 user.set_text(ua["ref"], "\r\n\r\nГотово: 4 дела в списке", append=True)
 time.sleep(2.6)
 caption("Claude — в фоне. Ты — на переднем плане.")

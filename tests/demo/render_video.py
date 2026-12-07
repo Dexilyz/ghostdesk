@@ -15,6 +15,10 @@ import sys
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                "server", "win"))
+import cursor_art  # noqa: E402  (the very arrow the real ghost cursor uses)
+
 SRC = sys.argv[1]
 OUT_MP4 = sys.argv[2]
 PLATFORM = sys.argv[3] if len(sys.argv) > 3 else "mac"
@@ -26,7 +30,7 @@ BG = (245, 245, 247)
 INK = (29, 29, 31)
 GREY = (134, 134, 139)
 ORANGE = (217, 119, 87)          # Claude
-ORANGE_DEEP = (204, 85, 48)
+ORANGE_DEEP = (216, 90, 48)      # the real caret colour
 PANEL_BG = (232, 232, 237)
 PW, PH = 872, 490
 PY = 214
@@ -141,6 +145,17 @@ STAGE = stage()
 
 # ------------------------------------------------------------------ timelines
 caps = [e for e in events if e["kind"] == "caption"]
+user_clicks = [e for e in events if e["kind"] == "user_click"]
+_ghost_art = {}
+
+
+def ghost_arrow(im, x, y, height, press=0.0):
+    """Paste Claude's real cursor art with its tip at (x, y)."""
+    key = (int(round(height)), round(press, 1))
+    if key not in _ghost_art:
+        _ghost_art[key] = cursor_art.render(key[0], press=key[1])
+    art, hot = _ghost_art[key]
+    im.paste(art, (int(round(x - hot[0])), int(round(y - hot[1]))), art)
 wins = [e for e in events if e["kind"] == "claude_win"]
 carets = sorted([dict(e, t=e["t"]) for e in events if e["kind"] == "claude_caret"] +
                 [dict(e, t=e["ts"], wid=e.get("hwnd")) for e in ghost if e["kind"] == "caret"],
@@ -218,7 +233,14 @@ def mouse_arrow(d, x, y, s=1.0, fill=(0, 0, 0), edge=(255, 255, 255)):
 def user_panel(t):
     img, f = blended(frames, ft, t, "frames")
     img = img.copy()
-    mouse_arrow(ImageDraw.Draw(img), f["mx"] * SCALE, f["my"] * SCALE, SCALE)
+    d0 = ImageDraw.Draw(img)
+    for c in user_clicks:                       # the person's own click: a soft ring
+        q = (t - c["t"]) / 0.6
+        if 0 <= q < 1:
+            r = (10 + 40 * ease_out(q)) * SCALE
+            x, y = c["x"] * SCALE, c["y"] * SCALE
+            d0.ellipse((x - r, y - r, x + r, y + r), outline=mix((255, 255, 255), (40, 40, 40), q), width=max(3, round(4 * SCALE)))
+    mouse_arrow(d0, f["mx"] * SCALE, f["my"] * SCALE, SCALE)
     cx, cy, z = camera(t)
     cw = img.width / z
     ch = cw * PH / PW
@@ -337,7 +359,11 @@ def claude_content(wev, t):
             rr = 8 + 34 * ease_out(qq)
             d.ellipse((cxp - rr, cyp - rr, cxp + rr, cyp + rr), outline=mix(PANEL_BG, ORANGE, 1 - qq), width=3)
         ax_, ay_ = at(gx, gy)
-        mouse_arrow(d, ax_, ay_, 1.3, fill=ORANGE, edge=(255, 255, 255))
+        press = 0.0
+        for c in mv:
+            if c["kind"] == "click" and 0 <= t - c["t"] < 0.28:
+                press = math.sin(math.pi * (t - c["t"]) / 0.28)
+        ghost_arrow(im, ax_, ay_, 30 * k, press)   # 30 px on screen, at the panel's scale
 
     # Claude's caret: solid while typing, blinks for a moment after, then gone
     i = bisect.bisect_right(caret_t, t) - 1
