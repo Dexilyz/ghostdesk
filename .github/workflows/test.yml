@@ -48,6 +48,9 @@ jobs:
           EOF
       - name: Self-test (TextEdit hidden)
         run: ~/gd/venv/bin/python tests/mac_selftest.py
+      - name: Snapshot probe
+        if: always()
+        run: ~/gd/venv/bin/python tests/mac_snapshot_probe.py
       - name: Ghost cursor starts
         run: |
           ~/gd/venv/bin/python - <<'EOF'
