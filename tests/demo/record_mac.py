@@ -16,7 +16,9 @@ FPS = 30
 
 
 def grab():
-    ref = Quartz.CGDisplayCreateImage(Quartz.CGMainDisplayID())   # faster than the window list
+    # (CGDisplayCreateImage measured slower on the GitHub Mac: 10 fps against 17)
+    ref = Quartz.CGWindowListCreateImage(Quartz.CGRectInfinite, Quartz.kCGWindowListOptionOnScreenOnly,
+                                         Quartz.kCGNullWindowID, Quartz.kCGWindowImageNominalResolution)
     w, h = Quartz.CGImageGetWidth(ref), Quartz.CGImageGetHeight(ref)
     data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(ref))
     return Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA", Quartz.CGImageGetBytesPerRow(ref), 1)
