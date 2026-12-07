@@ -20,3 +20,6 @@ skills/
 tools/
 tests/
 LICENSE
+mac-proof/
+.gitattributes
+.gitignore

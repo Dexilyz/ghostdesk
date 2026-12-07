@@ -77,8 +77,12 @@ nx, ny, nw, nh = 60, 110, int(W * 0.46), int(H * 0.62)
 place(notes_win, nx, ny, nw, nh)
 
 cx, cy, cw, ch = int(W * 0.30), 70, int(W * 0.66), int(H * 0.80)
+os.makedirs("/tmp/gd-demo/chrome/Default", exist_ok=True)
+with open("/tmp/gd-demo/chrome/Default/Preferences", "w") as f:
+    json.dump({"translate": {"enabled": False}, "translate_blocked_languages": ["ru", "en"],
+               "browser": {"has_seen_welcome_page": True}}, f)
 subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--no-default-browser-check",
-                "--user-data-dir=/tmp/gd-demo/chrome", "--disable-features=Translate,TranslateUI", "--lang=ru", f"--app=file://{HERE}/page.html",
+                "--user-data-dir=/tmp/gd-demo/chrome", "--disable-features=Translate,TranslateUI", "--disable-translate", "--lang=ru", f"--app=file://{HERE}/page.html",
                 f"--window-position={cx},{cy}", f"--window-size={cw},{ch}"], check=True)
 time.sleep(6)
 chrome_pid = pid_of("Google Chrome")

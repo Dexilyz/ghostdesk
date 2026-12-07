@@ -452,6 +452,21 @@ class MacBG:
         return _NoRecorder()
 
     @staticmethod
+    def _caret(el, index):
+        """Screen point just under the text insertion point at `index` (None if the app can't say)."""
+        try:
+            rng = AX.AXValueCreate(AX.kAXValueCFRangeType, AX.CFRange(max(0, index - 1), 1 if index else 0))
+            err, v = AX.AXUIElementCopyParameterizedAttributeValue(el, "AXBoundsForRange", rng, None)
+            if err or v is None:
+                return None
+            ok, r = AX.AXValueGetValue(v, AX.kAXValueCGRectType, None)
+            if not ok or r.size.height <= 0:
+                return None
+            return (r.origin.x + (r.size.width if index else 0) + 2, r.origin.y + r.size.height * 0.8)
+        except Exception:
+            return None
+
+    @staticmethod
     def _center(el):
         r = _rect(el) or [0, 0, 0, 0]
         return r[0] + r[2] // 2, r[1] + r[3] // 2
@@ -493,11 +508,17 @@ class MacBG:
             raise RuntimeError("element accepts no text; try post_text on the window")
         cur = (_text(_ax(el, "AXValue")) if append else "") or ""
         if self._live() and text:
-            x, y = self._center(el)
-            self._show(x, y, f"Пишу: {text[:80]}", click=True, wid=self.ref_win.get(ref))
+            wid = self.ref_win.get(ref)
+            x, y = self._caret(el, len(cur)) or self._center(el)
+            self._show(x, y, f"Пишу: {text[:80]}", click=True, wid=wid)
             step = min(0.06, 4.0 / max(1, len(text)))
             for k in range(1, len(text) + 1):
                 AX.AXUIElementSetAttributeValue(el, "AXValue", cur + text[:k])
+                if k % 3 == 0 or text[k - 1] == "\n":   # the ghost follows the letters
+                    c = self._caret(el, len(cur) + k)
+                    if c:
+                        emit("move", x=int(c[0]), y=int(c[1]), text="", dur=0.12, **({"hwnd": int(wid)} if wid else {}))
+                        self._gpos = c
                 time.sleep(step)
             if self.ref_win.get(ref):
                 self._rec().record(self.ref_win[ref], "typed", x, y, text, delay=0.15)
