@@ -10,6 +10,7 @@ OUT/events.jsonl: captions, camera focus, Claude-view labels and carets, each wi
 import faulthandler
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -173,50 +174,28 @@ def claude_camera():
                 print("claude camera:", repr(e), flush=True)
         time.sleep(max(0.0, 1 / 24 - (time.time() - t0)))
 
-# ------------------------------------------------------------------ the chat page's little server
-import http.server  # noqa: E402
+# ------------------------------------------------------------------ the chat page reads state.js
 import random  # noqa: E402
-import urllib.parse  # noqa: E402
 
-chat = {"msgs": [], "typed": 0, "sent": False, "type_now": ""}
-
-
-class ChatHandler(http.server.SimpleHTTPRequestHandler):
-    def __init__(self, *a, **kw):
-        super().__init__(*a, directory=HERE, **kw)
-
-    def log_message(self, *a):
-        pass
-
-    def do_GET(self):
-        u = urllib.parse.urlparse(self.path)
-        if u.path == "/state":
-            body = json.dumps({"msgs": chat["msgs"], "type_now": chat["type_now"]}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if u.path == "/typed":
-            chat["typed"] = int(urllib.parse.parse_qs(u.query).get("n", ["0"])[0])
-            self.send_response(204)
-            self.end_headers()
-            return
-        if u.path == "/sent":
-            chat["sent"] = True
-            self.send_response(204)
-            self.end_headers()
-            return
-        super().do_GET()
+CHAT_DIR = "/tmp/gd-demo/chatpage"
+os.makedirs(CHAT_DIR, exist_ok=True)
+shutil.copy(os.path.join(HERE, "chat.html"), CHAT_DIR)
+chat = {"msgs": []}
 
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), ChatHandler)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
+def _write_state():
+    tmp = os.path.join(CHAT_DIR, "state.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("window.STATE = " + json.dumps({"msgs": chat["msgs"]}, ensure_ascii=False) + ";")
+    os.replace(tmp, os.path.join(CHAT_DIR, "state.js"))
+
+
+_write_state()
 
 
 def claude_says(text, step=False):
     chat["msgs"].append({"text": text, "step": step})
+    _write_state()
 
 
 # ------------------------------------------------------------------ a person's keyboard
@@ -238,6 +217,7 @@ def human_type(text, typo_at=None):
     """Like a person: uneven speed, short stops after words and commas, one typo fixed."""
     rnd = random.Random(7)
     for i, ch in enumerate(text):
+        t0 = time.time()
         if typo_at is not None and i == typo_at:
             key_char("ф")
             time.sleep(0.34)
@@ -249,7 +229,7 @@ def human_type(text, typo_at=None):
             d += rnd.uniform(0.02, 0.1)
         if ch in ",.:":
             d += rnd.uniform(0.25, 0.45)
-        time.sleep(d)
+        time.sleep(max(0.0, d - (time.time() - t0)))
 
 
 # ------------------------------------------------------------------ the user's own setup
@@ -288,7 +268,7 @@ with open("/tmp/gd-demo/chat/Default/Preferences", "w") as f:
     json.dump({"translate": {"enabled": False}, "browser": {"has_seen_welcome_page": True}}, f)
 subprocess.run(["open", "-na", "Google Chrome", "--args", "--no-first-run", "--no-default-browser-check",
                 "--user-data-dir=/tmp/gd-demo/chat", "--disable-features=Translate,TranslateUI", "--lang=ru",
-                "--app=http://127.0.0.1:8765/chat.html", f"--window-position={kx},{ky}",
+                f"--app=file://{CHAT_DIR}/chat.html", f"--window-position={kx},{ky}",
                 f"--window-size={kw},{kh}"], check=True)
 time.sleep(5)
 new = [p for p in subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True, text=True).stdout.split()
@@ -372,16 +352,11 @@ caption("Пишешь Claude задачу. Обычными словами.")
 user_click_at(kx + kw * 0.5, ky + kh - 45)      # into the message box
 activate(chat_pid)
 time.sleep(0.6)
-TASK = ("Сделай отчёт за неделю в отдельном файле и допиши мне в заметки дела на выходные: "
-        "посылка, бабушка, стоматолог, подарок Лене, интернет, книга в библиотеку")
+TASK = ("Сделай отчёт за неделю и допиши в заметки дела: посылка, бабушка, стоматолог, "
+        "подарок Лене, интернет, книга")
 human_type(TASK, typo_at=31)
 time.sleep(0.4)
-if chat["typed"] < len(TASK) // 2:                # the keys did not reach the page: let it type itself
-    print("keyboard did not reach the chat, typed:", chat["typed"], flush=True)
-    chat["type_now"] = TASK
-else:
-    key_code(36)                                  # Return
-wait_for(lambda: chat["sent"], 30, "the message")
+key_code(36)                                      # Return
 ev("task")
 threading.Thread(target=claude_work, daemon=True).start()
 time.sleep(3.6)                                   # the answer comes in

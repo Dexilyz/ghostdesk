@@ -296,7 +296,7 @@ _focus = {}
 
 
 def claude_content(wev, t):
-    """The window Claude works in, whole.
+    """The window Claude works in: a fixed, readable frame on its top-left part.
     Its caret and arrow are drawn on top."""
     if not wev or wev["wid"] not in cby:
         return placeholder(t)
@@ -321,7 +321,8 @@ def claude_content(wev, t):
     fy = prev + (fy - prev) * 0.12                             # glide, never jump between lines
     _focus[wid] = fy
     close = (0.0, min(max(0.0, fy - bh1 * 0.45), max(0.0, H - bh1)), bw1)
-    q = 0.0   # the whole window, no push-in (the person said the zooms were not needed)
+    q = 1.0   # a fixed frame on the top of the window, so the text is readable; it never moves
+    close = (0.0, 0.0, min(W, 560 * ppt))
     bx, by, bw = (a + (b - a) * q for a, b in zip(wide, close))
     s = PW / bw
     im = Image.new("RGB", (PW, PH), PANEL_BG)

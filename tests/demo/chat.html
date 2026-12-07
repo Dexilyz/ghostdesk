@@ -29,13 +29,12 @@ textarea::placeholder{color:#a29d90}
 const ta = document.getElementById("ta"), send = document.getElementById("send"), log = document.getElementById("log");
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let shown = 0, thinking = null;
-ta.addEventListener("input", () => { send.classList.toggle("on", ta.value.length > 0); fetch("/typed?n=" + ta.value.length); });
+ta.addEventListener("input", () => send.classList.toggle("on", ta.value.length > 0));
 ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
 function add(cls, html) { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; log.appendChild(d); return d; }
 function submit() {
   const v = ta.value.trim(); if (!v) return;
   add("me", "").textContent = v; ta.value = ""; send.classList.remove("on");
-  fetch("/sent");
   thinking = add("cl", '<div class="mark"></div><div class="dots"><span></span><span></span><span></span></div>');
 }
 async function say(text, step) {
@@ -46,8 +45,13 @@ async function say(text, step) {
 }
 async function poll() {
   try {
-    const s = await (await fetch("/state")).json();
-    if (s.type_now && !ta.value && !log.children.length) { for (const ch of s.type_now) { ta.value += ch; await wait(80); } submit(); }
+    const s = await new Promise(res => {             // state.js is rewritten by the film script
+      const sc = document.createElement("script");
+      sc.src = "state.js?t=" + Date.now();
+      sc.onload = () => { sc.remove(); res(window.STATE || {msgs: []}); };
+      sc.onerror = () => { sc.remove(); res({msgs: []}); };
+      document.head.appendChild(sc);
+    });
     while (shown < s.msgs.length) { const m = s.msgs[shown++]; await say(m.text, m.step); }
   } catch (e) {}
   setTimeout(poll, 250);
