@@ -462,6 +462,10 @@ class MacBG:
             ok, r = AX.AXValueGetValue(v, AX.kAXValueCGRectType, None)
             if not ok or r.size.height <= 0:
                 return None
+            val = _text(_ax(el, "AXValue"))
+            if index and index <= len(val) and val[index - 1] == "\n":   # caret sits at the start of the next line
+                box = _rect(el) or [r.origin.x, 0, 0, 0]
+                return (box[0] + 8, r.origin.y + r.size.height * 1.8)
             return (r.origin.x + (r.size.width if index else 0) + 2, r.origin.y + r.size.height * 0.8)
         except Exception:
             return None
