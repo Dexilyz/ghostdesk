@@ -7,6 +7,7 @@ the user sees the orange cursor at work. Lives inside the ghost-cursor process."
 import ctypes
 import ctypes.wintypes as wt
 import os
+import sys
 import time
 import winreg
 
@@ -164,6 +165,12 @@ class WhereButton:
 
     # ---- clicks ----
     def show_claude(self):
+        g = self.ghost
+        if g.hidden_working() and (g.hidden_since() >= g.last_event or not g.target
+                                   or not user32.IsWindow(g.target)):
+            # Claude works where nobody sees: open the live view of its hidden desktop
+            self.open_viewer()
+            return
         if self.ghost.replay or not self.ghost.working():
             # idle: open the last window and replay what Claude did there
             try:
@@ -180,6 +187,20 @@ class WhereButton:
             user32.ShowWindow(t, 9)  # SW_RESTORE
         user32.SetForegroundWindow(t)  # allowed: the user just clicked our button
         self.ghost.last_event = time.time()  # keep the orange cursor visible while they look
+
+    def open_viewer(self):
+        h = user32.FindWindowW(None, "Claude за работой")
+        if h:
+            if user32.IsIconic(h):
+                user32.ShowWindow(h, 9)
+            user32.SetForegroundWindow(h)  # allowed: the user just clicked our button
+            return
+        import subprocess
+        here = os.path.dirname(os.path.abspath(__file__))
+        exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        subprocess.Popen([exe if os.path.exists(exe) else sys.executable, os.path.join(here, "viewer.py")],
+                         cwd=here)
+        log("viewer opened for hidden work")
 
     def menu(self):
         m = user32.CreatePopupMenu()

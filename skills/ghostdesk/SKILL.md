@@ -1,6 +1,6 @@
 ---
 name: ghostdesk
-description: Use for ANY task that touches a desktop program or window on this computer - opening or using an app (Notepad, Excel, Word, a browser window, Explorer/Finder, Settings, Telegram, Discord, any installed program), reading what is in a window, clicking buttons, filling fields, saving files through an app, or "do it on my computer". Runs everything in the background with GhostDesk instead of computer-use or shell commands that open windows.
+description: Use for ANY task that touches a desktop program, a window or a browser on this computer - opening or using an app (Notepad, Excel, Word, Explorer/Finder, Settings, Telegram, Discord, any installed program), reading what is in a window, clicking buttons, filling fields, saving files through an app, "do it on my computer", AND browser work - developing, loading, testing or debugging a Chrome extension, checking how a web page looks or behaves, reading its console errors, filling a web form. Runs everything in the background with GhostDesk (its own hidden Chrome for browser work) instead of computer-use, headless/puppeteer scripts or shell commands that open windows; the user can switch over and watch.
 ---
 
 # GhostDesk: work in desktop apps without touching the user's screen
@@ -19,6 +19,22 @@ stay theirs. Nothing you do may pop up on their screen, not even for a moment.
    window with `window_snapshot`, even when it is covered or hidden.
 4. **Never** `window_action(..., "focus")` unless the user asks to see the window.
 5. Sending messages, posting, buying, deleting still need a clear yes from the user in chat.
+
+## When to use it (use it more, not less)
+- Any program or window is involved: GhostDesk, not a script that edits the app's files behind its back.
+- **Any browser task: Claude's own hidden Chrome.** It has its own profile, so it never touches the
+  user's Chrome, and it loads unpacked extensions (plain `--load-extension` no longer works in Chrome).
+  - Chrome extension work: `chrome_open("https://site.to.test", extension="C:/path/to/ext")`, then
+    after every edit `chrome_reload()` and `chrome_console(errors_only=true)`. Check the result with
+    `chrome_eval("document.querySelector(...)...")` or `chrome_screenshot()`. Popup or options page:
+    `chrome_open("chrome-extension://<id>/popup.html")`. Service worker: `chrome_eval(js, tab="worker")`.
+  - Pages: `chrome_open(url)`, then `chrome_eval` to read the DOM, click (`el.click()`), or fill fields
+    (set `.value` and dispatch an `input` event).
+  - Never: puppeteer/playwright/selenium scripts, `chrome --headless` from the shell, asking the user
+    to reload the extension and copy errors for you.
+- The user wants to be able to watch. Their tray button «Показать, где Claude» opens the window Claude
+  works in, or a live view of Claude's hidden programs, including its Chrome. On macOS they can click
+  the hidden app in the Dock. So do the work where it can be watched, not in an invisible script.
 
 ## Flow
 1. `launch("notepad", hidden=true)` or `list_windows("Telegram")`

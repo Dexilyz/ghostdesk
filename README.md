@@ -30,6 +30,10 @@ claude plugin install ghostdesk@ghostdesk
 ## Tools
 `list_windows`, `launch` (hidden by default), `ui_tree`, `ui_find`, `ui_click`, `ui_set_text`, `ui_read`, `ui_scroll`, `ui_set_range`, `ui_wait_for`, `window_snapshot`, `window_action`, `post_click`, `post_wheel`, `post_text`, `post_keys`, `clipboard`.
 
+Browser: `chrome_open`, `chrome_reload`, `chrome_eval`, `chrome_console`, `chrome_tabs`, `chrome_screenshot`, `chrome_close` drive Claude's own hidden Chrome (own profile, never the user's) over the DevTools pipe. `chrome_open(url, extension=<folder>)` loads an unpacked extension with `Extensions.loadUnpacked`, which still works now that Chrome ignores `--load-extension`. Console output of pages, service workers and extension pages is collected live.
+
+Watching: the tray button «Показать, где Claude» opens the user's window Claude works in, or, while Claude works in its hidden programs (including its Chrome), the live view of them. On macOS a hidden program the user brings forward from the Dock stays visible while they watch.
+
 ## Limits
 - Games that read raw input (DirectX/Vulkan or Metal) ignore background input.
 - Some apps allow only one copy (Telegram, for example). Those can be used only through your own window, which still works without your mouse or focus.

@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,9 +21,20 @@ from mcp.server.fastmcp import FastMCP, Image  # noqa: E402
 
 # import the backend on the main thread (Windows: COM init here must not touch worker threads)
 if IS_MAC:
-    from macbg import MacBG as Backend, HIDDEN_DESKTOP  # noqa: E402
+    from macbg import MacBG as Backend, HIDDEN_DESKTOP, EV_DIR  # noqa: E402
 else:
-    from winbg import WinBG as Backend, HIDDEN_DESKTOP  # noqa: E402
+    from winbg import WinBG as Backend, HIDDEN_DESKTOP, EV_DIR  # noqa: E402
+
+HIDDEN_ACTIVE = os.path.join(EV_DIR, "hidden.active")
+
+
+def mark_hidden_work():
+    """Tells the «Показать, где Claude» button that Claude is busy out of sight right now."""
+    try:
+        with open(HIDDEN_ACTIVE, "w") as f:
+            f.write(str(time.time()))
+    except OSError:
+        pass
 
 _state = {}
 
@@ -41,6 +53,8 @@ _pools = {
 
 
 async def run(hidden, fn_name, *a, **kw):
+    if hidden:
+        mark_hidden_work()
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(_pools[bool(hidden)],
                                       lambda: getattr(_state[bool(hidden)], fn_name)(*a, **kw))
@@ -181,6 +195,109 @@ async def post_keys(window: str, keys: str, hidden: bool = False) -> str:
 async def clipboard(text: str = None) -> str:
     """Read the clipboard (no text) or set it (text). Shared with the user - restore it after use."""
     return await run(False, "clipboard", text)
+
+
+# ---------------------------------------------------------------- Claude's own hidden Chrome
+from chrome import Chrome  # noqa: E402
+
+_chrome = Chrome()
+_chrome_pool = ThreadPoolExecutor(max_workers=1)
+
+
+def _mac_hide(pid):
+    b = _state[True]
+    b.my_pids.add(pid)
+    end = time.time() + 4
+    while time.time() < end:
+        try:
+            b._hide_now(pid)
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.1)
+    b._start_keeper()
+
+
+def _say_hidden(text):
+    """A status line for the live viewer, when the user is watching."""
+    try:
+        b = _state.get(True)
+        if b is not None and hasattr(b, "_say"):
+            b._say(text)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def chrome_run(fn):
+    await run(True, "list_windows", "")      # the hidden world (desktop) exists before Chrome starts
+    loop = asyncio.get_running_loop()
+
+    mark_hidden_work()
+
+    def go():
+        on_start = (lambda pid: _pools[True].submit(_mac_hide, pid).result()) if IS_MAC else None
+        started = _chrome.ensure(HIDDEN_DESKTOP, on_start)
+        return started, fn()
+    return await loop.run_in_executor(_chrome_pool, go)
+
+
+@mcp.tool()
+async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True) -> str:
+    """Claude's OWN hidden Chrome (own profile, invisible, never the user's Chrome). Use it for any
+    browser work you would otherwise hack around in code: testing a Chrome extension you are writing
+    (extension = its folder with manifest.json; loaded unpacked, works in current Chrome where
+    --load-extension no longer does), checking what a page really shows, reproducing a web bug.
+    Opens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,
+    chrome_screenshot, chrome_reload after editing the extension. The window is also in
+    list_windows(hidden=True, filter='Chrome') for ui_* tools."""
+    _say_hidden("Chrome: открываю " + (url or extension))
+    started, r = await chrome_run(lambda: _chrome.open(url, extension, new_tab))
+    if started:
+        r["note"] = "Claude's Chrome started (hidden)"
+    return j(r)
+
+
+@mcp.tool()
+async def chrome_reload(reload_tabs: bool = True) -> str:
+    """After editing extension files: reload every loaded extension and refresh the open tabs."""
+    return j((await chrome_run(lambda: _chrome.reload(reload_tabs)))[1])
+
+
+@mcp.tool()
+async def chrome_eval(js: str, tab: str = "") -> str:
+    """Run JavaScript in a tab of Claude's Chrome and get the value (promises awaited). tab: empty =
+    the last opened tab, a part of the URL/title, a target id, or 'worker' = the extension's service
+    worker (chrome.* APIs available there). Use it to click/type in pages (element.click(), set
+    .value + dispatch 'input'), read the DOM, or check what a content script changed."""
+    _say_hidden("Chrome: " + " ".join(js.split())[:90])
+    return j((await chrome_run(lambda: _chrome.eval(js, tab)))[1])
+
+
+@mcp.tool()
+async def chrome_console(tab: str = "", errors_only: bool = False, clear: bool = True) -> str:
+    """Console output and uncaught errors collected from every page, service worker and extension
+    page of Claude's Chrome since the last call. tab filters by URL part or target type."""
+    return j((await chrome_run(lambda: _chrome.console(tab, errors_only, clear)))[1])
+
+
+@mcp.tool()
+async def chrome_tabs() -> str:
+    """Pages, extension pages and service workers open in Claude's Chrome."""
+    return j((await chrome_run(_chrome.tabs))[1])
+
+
+@mcp.tool()
+async def chrome_screenshot(tab: str = "", full_page: bool = False):
+    """Picture of a tab of Claude's Chrome (an extension popup: open chrome-extension://<id>/popup.html
+    as a tab first)."""
+    png = (await chrome_run(lambda: _chrome.screenshot(tab, full_page)))[1]
+    return Image(data=png, format="png")
+
+
+@mcp.tool()
+async def chrome_close() -> str:
+    """Close Claude's Chrome."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_chrome_pool, _chrome.close)
 
 
 if __name__ == "__main__":

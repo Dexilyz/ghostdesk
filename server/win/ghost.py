@@ -57,6 +57,7 @@ EV_DIR = os.path.join(os.environ.get("LOCALAPPDATA", "."), "GhostDesk")
 EV_FILE = os.path.join(EV_DIR, "events.jsonl")
 ALIVE = os.path.join(EV_DIR, "ghost.alive")
 WORK_IDLE = 25.0  # seconds without events before the tray says Claude is idle
+HIDDEN_ACTIVE = os.path.join(EV_DIR, "hidden.active")  # touched by every hidden action
 IDLE_HIDE = float("inf")  # the cursor never fades: it stays where Claude left it, like a mouse
 
 WS_POPUP = 0x80000000
@@ -157,7 +158,18 @@ class Ghost:
         if self.replay:
             return False
         t = self.target
-        return bool(t and user32.IsWindow(t) and time.time() - self.last_event < WORK_IDLE)
+        return bool(t and user32.IsWindow(t) and time.time() - self.last_event < WORK_IDLE)             or self.hidden_working()
+
+    @staticmethod
+    def hidden_since():
+        try:
+            return os.path.getmtime(HIDDEN_ACTIVE)
+        except OSError:
+            return 0.0
+
+    def hidden_working(self):
+        """Claude is busy in its own invisible programs (hidden desktop, its Chrome)."""
+        return time.time() - self.hidden_since() < WORK_IDLE
 
     # ---- replay of the last session ----
     def start_replay(self):

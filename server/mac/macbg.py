@@ -259,7 +259,8 @@ class MacBG:
             AX.AXUIElementSetAttributeValue(app, "AXHidden", True)
 
     def _start_keeper(self):
-        """Claude's programs must never show up: re-hide them if anything unhides them."""
+        """Claude's programs must never pop up by themselves: re-hide them if anything unhides
+        them - except while the user has brought one forward themselves to watch."""
         if getattr(self, "_keeper", None):
             return
         import threading
@@ -268,6 +269,9 @@ class MacBG:
             while True:
                 for p in list(self.my_pids):
                     try:
+                        a = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(p)
+                        if a is not None and a.isActive():
+                            continue   # the user opened it from the Dock to watch Claude: let them
                         self._hide_now(p)
                     except Exception:
                         self.my_pids.discard(p)

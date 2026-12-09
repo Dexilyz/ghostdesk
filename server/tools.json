@@ -738,5 +738,208 @@
    "title": "clipboardOutput",
    "type": "object"
   }
+ },
+ {
+  "name": "chrome_open",
+  "description": "Claude's OWN hidden Chrome (own profile, invisible, never the user's Chrome). Use it for any\nbrowser work you would otherwise hack around in code: testing a Chrome extension you are writing\n(extension = its folder with manifest.json; loaded unpacked, works in current Chrome where\n--load-extension no longer does), checking what a page really shows, reproducing a web bug.\nOpens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,\nchrome_screenshot, chrome_reload after editing the extension. The window is also in\nlist_windows(hidden=True, filter='Chrome') for ui_* tools.",
+  "inputSchema": {
+   "properties": {
+    "url": {
+     "default": "",
+     "title": "Url",
+     "type": "string"
+    },
+    "extension": {
+     "default": "",
+     "title": "Extension",
+     "type": "string"
+    },
+    "new_tab": {
+     "default": true,
+     "title": "New Tab",
+     "type": "boolean"
+    }
+   },
+   "title": "chrome_openArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "chrome_openOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "chrome_reload",
+  "description": "After editing extension files: reload every loaded extension and refresh the open tabs.",
+  "inputSchema": {
+   "properties": {
+    "reload_tabs": {
+     "default": true,
+     "title": "Reload Tabs",
+     "type": "boolean"
+    }
+   },
+   "title": "chrome_reloadArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "chrome_reloadOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "chrome_eval",
+  "description": "Run JavaScript in a tab of Claude's Chrome and get the value (promises awaited). tab: empty =\nthe last opened tab, a part of the URL/title, a target id, or 'worker' = the extension's service\nworker (chrome.* APIs available there). Use it to click/type in pages (element.click(), set\n.value + dispatch 'input'), read the DOM, or check what a content script changed.",
+  "inputSchema": {
+   "properties": {
+    "js": {
+     "title": "Js",
+     "type": "string"
+    },
+    "tab": {
+     "default": "",
+     "title": "Tab",
+     "type": "string"
+    }
+   },
+   "required": [
+    "js"
+   ],
+   "title": "chrome_evalArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "chrome_evalOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "chrome_console",
+  "description": "Console output and uncaught errors collected from every page, service worker and extension\npage of Claude's Chrome since the last call. tab filters by URL part or target type.",
+  "inputSchema": {
+   "properties": {
+    "tab": {
+     "default": "",
+     "title": "Tab",
+     "type": "string"
+    },
+    "errors_only": {
+     "default": false,
+     "title": "Errors Only",
+     "type": "boolean"
+    },
+    "clear": {
+     "default": true,
+     "title": "Clear",
+     "type": "boolean"
+    }
+   },
+   "title": "chrome_consoleArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "chrome_consoleOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "chrome_tabs",
+  "description": "Pages, extension pages and service workers open in Claude's Chrome.",
+  "inputSchema": {
+   "properties": {},
+   "title": "chrome_tabsArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "chrome_tabsOutput",
+   "type": "object"
+  }
+ },
+ {
+  "name": "chrome_screenshot",
+  "description": "Picture of a tab of Claude's Chrome (an extension popup: open chrome-extension://<id>/popup.html\nas a tab first).",
+  "inputSchema": {
+   "properties": {
+    "tab": {
+     "default": "",
+     "title": "Tab",
+     "type": "string"
+    },
+    "full_page": {
+     "default": false,
+     "title": "Full Page",
+     "type": "boolean"
+    }
+   },
+   "title": "chrome_screenshotArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "chrome_close",
+  "description": "Close Claude's Chrome.",
+  "inputSchema": {
+   "properties": {},
+   "title": "chrome_closeArguments",
+   "type": "object"
+  },
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "title": "Result",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "title": "chrome_closeOutput",
+   "type": "object"
+  }
  }
 ]

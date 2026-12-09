@@ -103,7 +103,7 @@ def capture_loop():
 class Viewer:
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("Claude за работой — WinBG")
+        self.root.title("Claude за работой")
         self.root.configure(bg=BG)
         self.root.geometry("900x620+60+60")
         self.cv = tk.Canvas(self.root, bg=BG, highlightthickness=0)
