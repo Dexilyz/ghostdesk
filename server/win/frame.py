@@ -7,6 +7,7 @@ import ctypes
 import ctypes.wintypes as wt
 import math
 import os
+import sys
 import time
 
 user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
@@ -85,8 +86,56 @@ class Frame:
 
     SPIN = "\u00b7\u2722\u2733\u2736\u273b\u273d"     # · ✢ ✳ ✶ ✻ ✽, the way Claude Code thinks
 
+    _custom = None
+
+    @classmethod
+    def custom_image(cls):
+        """A picture of the user's own for the card, used instead of the glyphs: the file named by
+        GHOSTDESK_SPINNER_IMAGE, or spinner.png in GhostDesk's data folder (kept across updates).
+        A one-colour picture (black on transparent) is painted in the accent colour."""
+        if cls._custom is None:
+            cls._custom = False
+            data = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sys.executable))))
+            for path in (os.environ.get("GHOSTDESK_SPINNER_IMAGE", ""), os.path.join(data, "spinner.png")):
+                if path and os.path.exists(path):
+                    try:
+                        from PIL import Image
+                        im = Image.open(path).convert("RGBA")
+                        box = im.getchannel("A").getbbox()
+                        if box:                                     # no empty margins: full size
+                            im = im.crop(box)
+                            side = max(im.size)
+                            sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+                            sq.alpha_composite(im, ((side - im.width) // 2, (side - im.height) // 2))
+                            im = sq
+                        rgb = im.convert("RGB").getextrema()
+                        if max(hi for _, hi in rgb) < 40:          # a black template: tint it
+                            tint = Image.new("RGBA", im.size, ACCENT + (255,))
+                            tint.putalpha(im.getchannel("A"))
+                            im = tint
+                        cls._custom = im
+                        break
+                    except Exception:
+                        pass
+        return cls._custom or None
+
+    def _custom_spinner(self, im, size, t):
+        """The user's picture turns slowly and breathes."""
+        from PIL import Image
+        k = 3
+        S = size * k
+        breathe = 0.80 + 0.20 * (0.5 + 0.5 * math.sin(t * 4.0))
+        side = max(1, int(S * breathe))
+        pic = im.resize((side, side), Image.LANCZOS).rotate(-math.degrees(t * 1.6), Image.BICUBIC)
+        img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        img.alpha_composite(pic, ((S - side) // 2, (S - side) // 2))
+        return img.resize((size, size), Image.LANCZOS)
+
     def _spinner(self, size, t):
         """Claude Code's thinking mark: the glyphs grow from a dot to a full star and back."""
+        custom = self.custom_image()
+        if custom is not None:
+            return self._custom_spinner(custom, size, t)
         from PIL import Image, ImageDraw, ImageFont
         seq = self.SPIN + self.SPIN[-2:0:-1]            # there and back again
         ch = seq[int(t / 0.12) % len(seq)]

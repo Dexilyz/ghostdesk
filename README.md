@@ -32,6 +32,8 @@ claude plugin install ghostdesk@ghostdesk
 
 Browser: `chrome_open`, `chrome_reload`, `chrome_eval`, `chrome_console`, `chrome_tabs`, `chrome_screenshot`, `chrome_close` drive Claude's own Chrome (own profile, never the user's) over the DevTools pipe. `chrome_open(url, extension=<folder>)` loads an unpacked extension with `Extensions.loadUnpacked`, which still works now that Chrome ignores `--load-extension`. Console output of pages, service workers and extension pages is collected live.
 
+Status card: on the window Claude works in, a card at the top-left says what Claude is doing, with the Claude Code thinking glyphs. Your own picture instead: `spinner.png` in GhostDesk's data folder (kept across updates) or `GHOSTDESK_SPINNER_IMAGE=<path>`; a black-on-transparent picture is painted orange.
+
 Watching: the tray button «Показать, где Claude» opens the user's window Claude works in, or, while Claude works in its hidden programs (including its Chrome), the live view of them. On macOS a hidden program the user brings forward from the Dock stays visible while they watch.
 
 ## Limits
