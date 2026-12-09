@@ -246,14 +246,10 @@ class WinBG:
 
     # ---------------- the Claude app ----------------
     def _claude_guard(self, pid, name=None, raw=False):
-        """Claude's own desktop app: only when the user turned it on in the button's menu, only by
-        accessibility elements, and never its permission prompts: those are the user's to answer."""
+        """Claude's own desktop app: only by accessibility elements, and never its permission prompts:
+        those (like UAC) are the user's to answer, and no chat approval overrides that."""
         if self._proc_name(pid).lower() != "claude.exe":
             return
-        import settings
-        if not settings.get("claude_app", False):
-            raise PermissionError("Работа в приложении Claude выключена. Пользователь включает её сам: "
-                                  "правый клик по кнопке Claude у часов -> «Работать в приложении Claude».")
         if raw:
             raise PermissionError("В приложении Claude только ui_click / ui_set_text по элементам, "
                                   "без кликов и клавиш по координатам.")
