@@ -17,7 +17,15 @@ ACCENT = (217, 119, 87)        # Claude's warm orange
 CARD_BG = (250, 249, 245)      # ivory
 CARD_TEXT = (31, 30, 29)
 CARD_SUB = (94, 93, 89)
-ACTIVE = 10.0                  # seconds after Claude's last step that the frame stays
+ACTIVE = 25.0                  # seconds after Claude's last step that the card stays
+THINK_AFTER = 2.5              # no step for this long: Claude is thinking about the next one
+# three moods, as in Claude's own apps: working (a step is running), typing, thinking between steps
+MODES = {
+    #          glyph step s, turn rad/s, breathe speed, breathe depth
+    "work":  (0.12, 1.6, 4.0, 0.20),
+    "type":  (0.07, 0.0, 9.0, 0.16),
+    "think": (0.22, 0.5, 1.8, 0.28),
+}
 FONT_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 
 
@@ -124,9 +132,10 @@ class Frame:
         from PIL import Image
         k = 3
         S = size * k
-        breathe = 0.80 + 0.20 * (0.5 + 0.5 * math.sin(t * 4.0))
+        _, turn, speed, depth = MODES.get(getattr(self, "mode", "work"), MODES["work"])
+        breathe = 1 - depth + depth * (0.5 + 0.5 * math.sin(t * speed))
         side = max(1, int(S * breathe))
-        pic = im.resize((side, side), Image.LANCZOS).rotate(-math.degrees(t * 1.6), Image.BICUBIC)
+        pic = im.resize((side, side), Image.LANCZOS).rotate(-math.degrees(t * turn), Image.BICUBIC)
         img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         img.alpha_composite(pic, ((S - side) // 2, (S - side) // 2))
         return img.resize((size, size), Image.LANCZOS)
@@ -138,7 +147,7 @@ class Frame:
             return self._custom_spinner(custom, size, t)
         from PIL import Image, ImageDraw, ImageFont
         seq = self.SPIN + self.SPIN[-2:0:-1]            # there and back again
-        ch = seq[int(t / 0.12) % len(seq)]
+        ch = seq[int(t / MODES.get(getattr(self, "mode", "work"), MODES["work"])[0]) % len(seq)]
         k = 3
         S = size * k
         try:
@@ -155,7 +164,7 @@ class Frame:
         from PIL import Image, ImageChops, ImageDraw
         s = self.s
         f_text = _font(round(13.5 * s))
-        text = self.text or "Работаю"
+        text = "Думаю, что дальше" if getattr(self, "mode", "") == "think" else (self.text or "Работаю")
         maxw = round(460 * s)
         pad, spin, gap = round(12 * s), round(18 * s), round(9 * s)
         h = round(38 * s)
@@ -220,7 +229,14 @@ class Frame:
         if w < 120 or h < 80:
             return self.hide()
         now = time.time()
-        ckey = (self.text, int(now * 30), l, t)
+        age = now - g.last_event
+        if age > THINK_AFTER:
+            self.mode = "think"
+        elif self.text.startswith(("Пишу", "Печатаю", "Typing")) or now - (getattr(g, "caret", None) or (0, 0, 0, 0))[3] < 0.6:
+            self.mode = "type"
+        else:
+            self.mode = "work"
+        ckey = (self.text, self.mode, int(now * 30), l, t)
         if ckey != self._card_key:                     # about 30 frames a second
             img = self._draw_card(now)
             sh = round(8 * self.s)
