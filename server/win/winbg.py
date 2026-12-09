@@ -14,6 +14,7 @@ import ctypes.wintypes as wt
 import io
 import math
 import os
+import re
 import subprocess
 import time
 
@@ -195,6 +196,11 @@ def _si_min():
     return si
 
 
+# answers to a permission request in the Claude app: never pressed by Claude
+CONFIRM_RE = re.compile(r"(?i)\b(allow|approve|accept|deny|reject|always|yes|no|skip permissions|bypass|"
+                        r"разреш\w*|подтверд\w*|одобр\w*|отклон\w*|запрет\w*|всегда|да|нет)\b")
+
+
 class WinBG:
     def __init__(self, desktop=None, own=False):
         """desktop=None works on the user's visible desktop. desktop='WinBG' works on an invisible
@@ -237,6 +243,35 @@ class WinBG:
         for p in PATTERN_NAMES:
             self.cache.AddProperty(30000 + {P_INVOKE: 31, P_VALUE: 43, P_RANGE: 33, P_SCROLL: 34,
                                             P_EXPAND: 28, P_SELITEM: 36, P_TEXT: 40, P_TOGGLE: 41}[p])
+
+    # ---------------- the Claude app ----------------
+    def _claude_guard(self, pid, name=None, raw=False):
+        """Claude's own desktop app: only when the user turned it on in the button's menu, only by
+        accessibility elements, and never its permission prompts: those are the user's to answer."""
+        if self._proc_name(pid).lower() != "claude.exe":
+            return
+        import settings
+        if not settings.get("claude_app", False):
+            raise PermissionError("Работа в приложении Claude выключена. Пользователь включает её сам: "
+                                  "правый клик по кнопке Claude у часов -> «Работать в приложении Claude».")
+        if raw:
+            raise PermissionError("В приложении Claude только ui_click / ui_set_text по элементам, "
+                                  "без кликов и клавиш по координатам.")
+        if name and CONFIRM_RE.search(name):
+            raise PermissionError(f"«{name}» - это ответ на запрос разрешения в Claude. "
+                                  "Его нажимает только пользователь.")
+
+    def _guard_el(self, el):
+        try:
+            self._claude_guard(el.CurrentProcessId, el.CurrentName)
+        except PermissionError:
+            raise
+        except Exception:
+            pass
+
+    def _guard_win(self, hwnd):
+        self._claude_guard(win32process.GetWindowThreadProcessId(win32gui.GetAncestor(hwnd, 2) or hwnd)[1],
+                           raw=True)
 
     # ---------------- windows ----------------
     @staticmethod
@@ -746,6 +781,7 @@ class WinBG:
     def click(self, ref, how="auto"):
         """Activate an element by its own accessibility API: no cursor movement."""
         el = self.element(ref)
+        self._guard_el(el)
         if self._live():
             try:
                 name = el.CurrentName
@@ -870,6 +906,7 @@ class WinBG:
 
     def set_text(self, ref, text, append=False):
         el = self.element(ref)
+        self._guard_el(el)
         p = self._pattern(el, P_VALUE, UIA.IUIAutomationValuePattern)
         if p and not p.CurrentIsReadOnly:
             cur = (p.CurrentValue if append else "") or ""
@@ -955,6 +992,7 @@ class WinBG:
 
     def scroll(self, ref, direction="down", amount=1):
         el = self.element(ref)
+        self._guard_el(el)
         sp = self._pattern(el, P_SCROLL, UIA.IUIAutomationScrollPattern)
         if sp:
             # ScrollAmount: 0 LargeDecrement, 1 SmallDecrement, 2 NoAmount, 3 LargeIncrement, 4 SmallIncrement
@@ -974,6 +1012,7 @@ class WinBG:
         raise RuntimeError("not scrollable; use a parent ref or post_wheel")
 
     def set_range(self, ref, value):
+        self._guard_el(self.element(ref))
         p = self._pattern(self.element(ref), P_RANGE, UIA.IUIAutomationRangeValuePattern)
         p.SetValue(float(value))
         return "range set"
@@ -990,6 +1029,7 @@ class WinBG:
             cur = ch
 
     def post_click_screen(self, hwnd, sx, sy, button="left", double=False, show=True):
+        self._guard_win(hwnd)
         if show:
             self._show(sx, sy, {"left": "Кликаю", "right": "Кликаю правой", "middle": "Кликаю колесом"}[button]
                        + (" дважды" if double else ""), click=True, hwnd=win32gui.GetAncestor(hwnd, 2) or hwnd)
@@ -1042,6 +1082,7 @@ class WinBG:
 
     def post_text(self, window, text):
         top = self.resolve_window(window)
+        self._guard_win(top)
         hwnd = self._focus_child(top)
         live = self._live()
         if live:
@@ -1073,6 +1114,7 @@ class WinBG:
 
     def post_keys(self, window, keys):
         """keys like 'ctrl+s', 'enter', 'f5', 'alt+f4' separated by spaces."""
+        self._guard_win(self.resolve_window(window))
         hwnd = self._focus_child(self.resolve_window(window))
         if self._live():
             self._say(f"Жму клавиши: {keys}")

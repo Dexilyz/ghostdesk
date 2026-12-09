@@ -53,7 +53,7 @@ NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETVERSION = 0, 1, 2, 4
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO, NIF_GUID, NIF_SHOWTIP = 1, 2, 4, 0x10, 0x20, 0x80
 WM_TRAY = 0x8000 + 77
 NIN_SELECT, NIN_KEYSELECT, WM_CONTEXTMENU = 0x400, 0x401, 0x7B
-MENU_SHOW, MENU_QUIT = 1, 2
+MENU_SHOW, MENU_QUIT, MENU_CLAUDE_APP = 1, 2, 3
 # Fixed identity, so Windows remembers that the button is pinned next to the arrow. Windows ties a
 # GUID to one program path: ...4212 belongs to ClaudeWhere.exe (named «Показать, где Claude» in
 # Settings), ...4211 to plain pythonw.exe. Never reuse a GUID under another exe.
@@ -212,6 +212,10 @@ class WhereButton:
         m = user32.CreatePopupMenu()
         user32.AppendMenuW(m, 0, MENU_SHOW, "Показать, где Claude")
         user32.AppendMenuW(m, 0x800, 0, None)  # separator
+        import settings
+        on = bool(settings.get("claude_app", False))
+        user32.AppendMenuW(m, 0x8 if on else 0, MENU_CLAUDE_APP, "Работать в приложении Claude")  # MF_CHECKED
+        user32.AppendMenuW(m, 0x800, 0, None)
         user32.AppendMenuW(m, 0, MENU_QUIT, "Закрыть кнопку и курсор Claude")
         pt = wt.POINT()
         user32.GetCursorPos(ctypes.byref(pt))
@@ -221,6 +225,9 @@ class WhereButton:
         user32.PostMessageW(self.hwnd, 0, 0, 0)
         if cmd == MENU_SHOW:
             self.show_claude()
+        elif cmd == MENU_CLAUDE_APP:
+            settings.put("claude_app", not on)
+            log(f"claude app work: {not on}")
         elif cmd == MENU_QUIT:
             log("closed from the right-click menu")
             self.remove()
