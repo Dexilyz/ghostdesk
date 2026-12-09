@@ -237,6 +237,31 @@ class WhereButton:
         return user32.DefWindowProcW(h, msg, wp, lp)
 
 
+def _promote_real(sub):
+    """Writes IsPromoted=1 through WMI as well. A program started by an app in a package
+    container (the Claude app) writes HKCU into the container's own copy, which Explorer
+    never reads; the WMI registry provider writes the user's real hive."""
+    try:
+        import win32api
+        import win32com.client
+        import win32security
+        tok = win32security.OpenProcessToken(win32api.GetCurrentProcess(), 0x8)
+        sid = win32security.ConvertSidToStringSid(win32security.GetTokenInformation(tok, 1)[0])
+        reg = win32com.client.GetObject(r"winmgmts:\\.\root\default:StdRegProv")
+        p = reg.Methods_("SetDWORDValue").InParameters.SpawnInstance_()
+        p.Properties_.Item("hDefKey").Value = 0x80000003          # HKEY_USERS
+        p.Properties_.Item("sSubKeyName").Value = sid + r"\Control Panel\NotifyIconSettings" + "\\" + sub
+        p.Properties_.Item("sValueName").Value = "IsPromoted"
+        p.Properties_.Item("uValue").Value = 1
+        out = reg.ExecMethod_("SetDWORDValue", p)
+        if out.Properties_.Item("ReturnValue").Value != 0:
+            raise OSError(f"StdRegProv returned {out.Properties_.Item('ReturnValue').Value}")
+        return True
+    except Exception as e:  # noqa: BLE001
+        log(f"WMI pin failed: {e!r}")
+        return False
+
+
 class PinWatch:
     """Windows shows a new tray icon on the taskbar itself only if IsPromoted=1 is written the
     moment Explorer creates the icon's settings key (later writes wait for an Explorer restart).
@@ -284,6 +309,7 @@ class PinWatch:
                         done += 1
                     elif promoted == 1 and sub not in self.before:
                         done += 1
+                    _promote_real(sub)
             except OSError:
                 continue
         return done
@@ -326,6 +352,7 @@ def pin_next_to_arrow():
                             path = path.split("}", 1)[1]
                         if exe.endswith(path):
                             winreg.SetValueEx(s, "IsPromoted", 0, winreg.REG_DWORD, 1)
+                            _promote_real(sub)
                             pinned += 1
         except OSError:
             return 0
