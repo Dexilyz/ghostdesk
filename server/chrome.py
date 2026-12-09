@@ -47,7 +47,7 @@ def find_chrome():
 
 
 # ---------------------------------------------------------------- starting Chrome with the pipe
-def _spawn_win(cmdline, desktop):
+def _spawn_win(cmdline, desktop, minimized=False):
     """CreateProcess on the hidden desktop, handing Chrome our pipe ends as its fd 3 and fd 4."""
     import ctypes
     import ctypes.wintypes as wt
@@ -86,6 +86,9 @@ def _spawn_win(cmdline, desktop):
     si = SI()
     si.cb = ctypes.sizeof(SI)
     si.lpDesktop = "WinSta0\\" + desktop
+    if minimized:                      # straight to the taskbar, never over the user's windows
+        si.dwFlags = 0x1               # STARTF_USESHOWWINDOW
+        si.wShowWindow = 7             # SW_SHOWMINNOACTIVE
     si.cbReserved2 = len(blob)
     si.lpReserved2 = ctypes.addressof(buf)
     pi = PI()
@@ -258,20 +261,25 @@ class Chrome:
                           "where": where, "target": t.get("type", "?"), "url": t.get("url", "")[:200]})
 
     # -- lifecycle
-    def ensure(self, desktop=None, on_start=None):
+    def ensure(self, desktop=None, on_start=None, minimized=False):
         if self.proc and self.proc():
             return False
         exe = find_chrome()
         prof = os.path.join(_data_dir(), "chrome-profile")
         flags = ["--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
                  f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check",
-                 "--force-renderer-accessibility", "--disable-features=Translate",
-                 "--window-size=1366,900", "about:blank"]
+                 "--force-renderer-accessibility",
+                 "--window-size=1366,900",
+                 # it keeps working while covered by the user's windows
+                 "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                 "--disable-background-timer-throttling",
+                 "--disable-features=CalculateNativeWinOcclusion,Translate,TranslateUI",
+                 "about:blank"]
         if IS_MAC:
             self.pid, self.write, read, self.proc = _spawn_mac([exe] + flags)
         else:
             cmd = f'"{exe}" ' + " ".join(f'"{f}"' if " " in f else f for f in flags)
-            self.pid, self.write, read, self.proc = _spawn_win(cmd, desktop)
+            self.pid, self.write, read, self.proc = _spawn_win(cmd, desktop, minimized)
         self.targets.clear()
         self.sessions.clear()
         self.sess_target.clear()
@@ -369,8 +377,13 @@ class Chrome:
         if extension:
             out["extension_id"] = self.load_extension(extension)
         if url:
-            if new_tab or not self.current:
-                tid = self.call("Target.createTarget", {"url": url})["targetId"]
+            blank = [t for t in self.pages() if t["url"] in ("about:blank", "chrome://newtab/")]
+            if (new_tab or not self.current) and len(self.pages()) == 1 and blank:
+                # the first page goes into the start tab, so the window shows it when the user looks
+                tid = blank[0]["targetId"]
+                self.call("Page.navigate", {"url": url}, self.session(tid))
+            elif new_tab or not self.current:
+                tid = self.call("Target.createTarget", {"url": url, "background": True})["targetId"]
             else:
                 tid = self.resolve("")
                 self.call("Page.navigate", {"url": url}, self.session(tid))

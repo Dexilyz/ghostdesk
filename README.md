@@ -6,7 +6,7 @@
 
 Claude works in your desktop apps **in the background**, on Windows and macOS. You keep using the same computer: your mouse, keyboard, active window and screen stay yours.
 
-- Programs Claude needs start **invisibly**. On Windows they run on a separate hidden desktop. On macOS they start hidden (`open -g -j`).
+- Programs Claude needs open as **Claude's own windows**. On Windows: a taskbar button behind the user's windows, never focused, so the user can click it to watch (`GHOSTDESK_HIDDEN_DESKTOP=1` for the old invisible desktop). On macOS they start hidden (`open -g -j`) and can be brought up from the Dock.
 - In your own open windows, Claude works through the accessibility interface (UI Automation on Windows, AX on macOS) instead of your mouse. Its own orange cursor shows only above the window it works in.
 - On Windows, the **«Показать, где Claude»** taskbar button shows where Claude is working. When Claude is idle, the button replays what it did.
 - With the plugin installed, Claude **always** uses GhostDesk:
@@ -30,7 +30,7 @@ claude plugin install ghostdesk@ghostdesk
 ## Tools
 `list_windows`, `launch` (hidden by default), `ui_tree`, `ui_find`, `ui_click`, `ui_set_text`, `ui_read`, `ui_scroll`, `ui_set_range`, `ui_wait_for`, `window_snapshot`, `window_action`, `post_click`, `post_wheel`, `post_text`, `post_keys`, `clipboard`.
 
-Browser: `chrome_open`, `chrome_reload`, `chrome_eval`, `chrome_console`, `chrome_tabs`, `chrome_screenshot`, `chrome_close` drive Claude's own hidden Chrome (own profile, never the user's) over the DevTools pipe. `chrome_open(url, extension=<folder>)` loads an unpacked extension with `Extensions.loadUnpacked`, which still works now that Chrome ignores `--load-extension`. Console output of pages, service workers and extension pages is collected live.
+Browser: `chrome_open`, `chrome_reload`, `chrome_eval`, `chrome_console`, `chrome_tabs`, `chrome_screenshot`, `chrome_close` drive Claude's own Chrome (own profile, never the user's) over the DevTools pipe. `chrome_open(url, extension=<folder>)` loads an unpacked extension with `Extensions.loadUnpacked`, which still works now that Chrome ignores `--load-extension`. Console output of pages, service workers and extension pages is collected live.
 
 Watching: the tray button «Показать, где Claude» opens the user's window Claude works in, or, while Claude works in its hidden programs (including its Chrome), the live view of them. On macOS a hidden program the user brings forward from the Dock stays visible while they watch.
 

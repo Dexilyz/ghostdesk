@@ -39,9 +39,17 @@ def mark_hidden_work():
 _state = {}
 
 
+# Windows: Claude's own programs open on the user's desktop as taskbar buttons behind their windows,
+# so the user can click one and watch (GHOSTDESK_HIDDEN_DESKTOP=1: the old invisible desktop instead)
+OWN_ON_DESKTOP = not IS_MAC and os.environ.get("GHOSTDESK_HIDDEN_DESKTOP", "0") != "1"
+
+
 def _init(key, desktop):
     def f():
-        _state[key] = Backend(desktop)
+        if key and OWN_ON_DESKTOP:
+            _state[key] = Backend(None, own=True)
+        else:
+            _state[key] = Backend(desktop)
     return f
 
 
@@ -53,7 +61,7 @@ _pools = {
 
 
 async def run(hidden, fn_name, *a, **kw):
-    if hidden:
+    if hidden and not OWN_ON_DESKTOP:
         mark_hidden_work()
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(_pools[bool(hidden)],
@@ -84,9 +92,11 @@ async def list_windows(filter: str = "", hidden: bool = False) -> str:
 
 @mcp.tool()
 async def launch(target: str, args: str = "", hidden: bool = True, cwd: str = "") -> str:
-    """Start a program, file or URL. ALWAYS keep hidden=True (default): it runs invisibly and the user
-    never sees it. target = exe path or name on PATH (Windows), app name or path (macOS), or a file /
-    URL. hidden=False starts it on the user's screen without focus - only when the user asked for that."""
+    """Start a program or file as Claude's own window. Keep hidden=True (default): on Windows it opens
+    as a taskbar button behind the user's windows, never focused, so the user can click it to watch;
+    on macOS it starts hidden (the user can bring it up from the Dock). target = exe path or name on
+    PATH (Windows), app name or path (macOS), or a file. Web pages: chrome_open. hidden=False starts it
+    in front of the user - only when they asked for that."""
     return await run(hidden, "launch", target, args, True, cwd or None)
 
 
@@ -217,6 +227,19 @@ def _mac_hide(pid):
     b._start_keeper()
 
 
+def _point_button_at_chrome():
+    """«Показать, где Claude» then opens Claude's Chrome."""
+    try:
+        import win32process
+        import winbg
+        for h in list(_state[True].my_wins):
+            if win32process.GetWindowThreadProcessId(h)[1] == _chrome.pid:
+                winbg.emit("status", hwnd=int(h), text="Claude работает в своём Chrome")
+                return
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _say_hidden(text):
     """A status line for the live viewer, when the user is watching."""
     try:
@@ -246,19 +269,37 @@ def _chrome_note(text):
 async def chrome_run(fn):
     await run(True, "list_windows", "")      # the hidden world (desktop) exists before Chrome starts
     loop = asyncio.get_running_loop()
-
-    mark_hidden_work()
+    if not OWN_ON_DESKTOP:
+        mark_hidden_work()
 
     def go():
-        on_start = (lambda pid: _pools[True].submit(_mac_hide, pid).result()) if IS_MAC else None
-        started = _chrome.ensure(HIDDEN_DESKTOP, on_start)
-        return started, fn()
+        if IS_MAC:
+            on_start = lambda pid: _pools[True].submit(_mac_hide, pid).result()  # noqa: E731
+        elif OWN_ON_DESKTOP:   # its window: a taskbar button behind the user's windows
+            on_start = lambda pid: _pools[True].submit(lambda: _state[True].adopt(pid, wait=15)).result()  # noqa: E731
+        else:
+            on_start = None
+        if OWN_ON_DESKTOP and not (_chrome.proc and _chrome.proc()):
+            import winbg
+            prev = winbg.guard_focus()
+            try:
+                started = _chrome.ensure("Default", on_start, minimized=True)
+            finally:
+                winbg.release_focus(prev, _state[True].my_wins)
+        else:
+            started = _chrome.ensure("Default" if OWN_ON_DESKTOP else HIDDEN_DESKTOP, on_start,
+                                     minimized=OWN_ON_DESKTOP)
+        r = fn()
+        if OWN_ON_DESKTOP:
+            _point_button_at_chrome()
+        return started, r
     return await loop.run_in_executor(_chrome_pool, go)
 
 
 @mcp.tool()
 async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True) -> str:
-    """Claude's OWN hidden Chrome (own profile, invisible, never the user's Chrome). Use it for any
+    """Claude's OWN Chrome (own profile, never the user's Chrome; on Windows a taskbar button behind
+    the user's windows that they can click to watch). Use it for any
     browser work you would otherwise hack around in code: testing a Chrome extension you are writing
     (extension = its folder with manifest.json; loaded unpacked, works in current Chrome where
     --load-extension no longer does), checking what a page really shows, reproducing a web bug.

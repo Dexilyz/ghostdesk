@@ -34,7 +34,7 @@
  },
  {
   "name": "launch",
-  "description": "Start a program, file or URL. ALWAYS keep hidden=True (default): it runs invisibly and the user\nnever sees it. target = exe path or name on PATH (Windows), app name or path (macOS), or a file /\nURL. hidden=False starts it on the user's screen without focus - only when the user asked for that.",
+  "description": "Start a program or file as Claude's own window. Keep hidden=True (default): on Windows it opens\nas a taskbar button behind the user's windows, never focused, so the user can click it to watch;\non macOS it starts hidden (the user can bring it up from the Dock). target = exe path or name on\nPATH (Windows), app name or path (macOS), or a file. Web pages: chrome_open. hidden=False starts it\nin front of the user - only when they asked for that.",
   "inputSchema": {
    "properties": {
     "target": {
@@ -741,7 +741,7 @@
  },
  {
   "name": "chrome_open",
-  "description": "Claude's OWN hidden Chrome (own profile, invisible, never the user's Chrome). Use it for any\nbrowser work you would otherwise hack around in code: testing a Chrome extension you are writing\n(extension = its folder with manifest.json; loaded unpacked, works in current Chrome where\n--load-extension no longer does), checking what a page really shows, reproducing a web bug.\nOpens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,\nchrome_screenshot, chrome_reload after editing the extension. The window is also in\nlist_windows(hidden=True, filter='Chrome') for ui_* tools.",
+  "description": "Claude's OWN Chrome (own profile, never the user's Chrome; on Windows a taskbar button behind\nthe user's windows that they can click to watch). Use it for any\nbrowser work you would otherwise hack around in code: testing a Chrome extension you are writing\n(extension = its folder with manifest.json; loaded unpacked, works in current Chrome where\n--load-extension no longer does), checking what a page really shows, reproducing a web bug.\nOpens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,\nchrome_screenshot, chrome_reload after editing the extension. The window is also in\nlist_windows(hidden=True, filter='Chrome') for ui_* tools.",
   "inputSchema": {
    "properties": {
     "url": {

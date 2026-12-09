@@ -163,14 +163,53 @@ def _grab(hwnd, w, h):
     return img
 
 
+SHELL_CLASSES = {"Shell_TrayWnd", "XamlExplorerHostIslandWindow", "ForegroundStaging",
+                 "MultitaskingViewFrame", "TaskSwitcherWnd", "Windows.UI.Core.CoreWindow", ""}
+TAB_APPS = {"notepad.exe", "wt.exe", "windowsterminal.exe"}   # a second start becomes a tab of the first
+
+
+def guard_focus():
+    """Before starting a program: nothing may take the user's focus. Programs started from the
+    Claude app inherit its right to come forward (Chrome uses it), so the foreground is locked
+    until the new windows are put behind. Returns the user's window to give focus back to."""
+    prev = win32gui.GetForegroundWindow()
+    user32.LockSetForegroundWindow(1)          # LSFW_LOCK
+    return prev
+
+
+def release_focus(prev, mine):
+    """After the program's windows are behind the user's: unlock, and if one of them got the
+    focus anyway, hand it straight back to the user's window."""
+    user32.LockSetForegroundWindow(2)          # LSFW_UNLOCK
+    try:
+        if prev and win32gui.IsWindow(prev) and win32gui.GetForegroundWindow() in mine:
+            user32.SetForegroundWindow(prev)
+    except Exception:
+        pass
+
+
+def _si_min():
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 7   # SW_SHOWMINNOACTIVE
+    return si
+
+
 class WinBG:
-    def __init__(self, desktop=None):
+    def __init__(self, desktop=None, own=False):
         """desktop=None works on the user's visible desktop. desktop='WinBG' works on an invisible
         desktop: programs started there never appear on the user's screen and never take focus.
         UI Automation calls stay on the calling (normal) thread: made from a thread attached to the
         hidden desktop, every action call waits a 2 s timeout. Only painting (PrintWindow) runs on a
         helper thread attached to the hidden desktop."""
         self.desktop = desktop
+        # own=True: Claude's own programs, on the user's desktop as ordinary taskbar buttons, opened
+        # behind the user's windows and never focused. The user clicks one to watch Claude work.
+        self.own = own and not desktop
+        self.my_pids, self.my_wins = set(), set()
+        if self.own:
+            import threading
+            threading.Thread(target=self._focus_guard, daemon=True).start()
         self.hdesk = None
         self._desk_pool = None
         if desktop:
@@ -238,6 +277,17 @@ class WinBG:
                         "foreground": h == win32gui.GetForegroundWindow()})
             return True
 
+        if self.own:
+            def mine(h, _):
+                try:
+                    _, pid = win32process.GetWindowThreadProcessId(h)
+                except Exception:
+                    return True
+                if h in self.my_wins or pid in self.my_pids:
+                    cb(h, _)
+                return True
+            win32gui.EnumWindows(mine, None)
+            return out
         if self.hdesk:
             try:
                 hs = self.hdesk.EnumDesktopWindows()
@@ -304,8 +354,144 @@ class WinBG:
         win32gui.SetWindowPos(hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, flags)
         return "restored behind the user's windows"
 
+    @staticmethod
+    def _top_windows():
+        out = set()
+
+        def cb(h, _):
+            if (win32gui.IsWindowVisible(h) or win32gui.IsIconic(h)) and win32gui.GetWindowText(h)                     and not win32gui.GetWindow(h, win32con.GW_OWNER):
+                out.add(h)
+            return True
+        win32gui.EnumWindows(cb, None)
+        return out
+
+    def adopt(self, pid, wait=10.0, before=None, name=""):
+        """Claude's program: its windows go behind the user's windows (taskbar button only, no
+        focus) and are listed as Claude's own."""
+        self.my_pids.add(pid)
+        before = before if before is not None else set()
+        end, found = time.time() + wait, []
+        while time.time() < end:
+            for h in self._top_windows() - before:
+                if h in self.my_wins:
+                    continue
+                try:
+                    _, wp = win32process.GetWindowThreadProcessId(h)
+                except Exception:
+                    continue
+                # a launcher may hand over to another process (Store apps: ApplicationFrameHost);
+                # a new window of the same program counts too, a window of anything else does not
+                other = self._proc_name(wp).lower()
+                if wp in self.my_pids or (name and other in (name, "applicationframehost.exe")):
+                    self.my_wins.add(h)
+                    self.my_pids.add(wp)
+                    found.append(h)
+                    self.put_behind(h)
+            if found:
+                time.sleep(0.6)           # the first window may be followed by its real one
+                for h in self._top_windows() - before - self.my_wins:
+                    _, wp = win32process.GetWindowThreadProcessId(h)
+                    if wp in self.my_pids:
+                        self.my_wins.add(h)
+                        found.append(h)
+                        self.put_behind(h)
+                return found
+            time.sleep(0.03)
+        return found
+
+    def _mine(self, h):
+        if not h:
+            return False
+        if h in self.my_wins:
+            return True
+        try:
+            return win32process.GetWindowThreadProcessId(h)[1] in self.my_pids
+        except Exception:
+            return False
+
+    def _focus_guard(self):
+        """Claude's windows never take the focus by themselves (Chrome likes to). If one becomes
+        the active window with no click or key press from the user just before, the user's window
+        gets the focus straight back. A click on its taskbar button is the user's choice: allowed."""
+        class LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+        li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        user_fg, chosen = None, set()     # chosen: Claude's windows the user went to themselves
+        while True:
+            try:
+                fg = win32gui.GetForegroundWindow()
+                if fg and not self._mine(fg):
+                    chosen.clear()
+                    if win32gui.IsWindowVisible(fg) and win32gui.GetWindowText(fg) \
+                            and win32gui.GetClassName(fg) not in SHELL_CLASSES:
+                        user_fg = fg      # the user's own window, the one to give the focus back to
+                elif fg and fg not in chosen:
+                    user32.GetLastInputInfo(ctypes.byref(li))
+                    idle_ms = (ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF
+                    if idle_ms < 400:
+                        chosen.add(fg)    # a click / key press of the user brought it: let them watch
+                    elif user_fg and win32gui.IsWindow(user_fg):
+                        self._give_back(user_fg, fg)
+                        win32gui.SetWindowPos(fg, win32con.HWND_BOTTOM, 0, 0, 0, 0,
+                                              win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+                                              | win32con.SWP_NOACTIVATE)
+            except Exception:
+                pass
+            time.sleep(0.015)
+
+    def put_behind(self, hwnd):
+        """Claude's window: open (so it paints and can be worked in) but under all the user's
+        windows, never active; its taskbar button is how the user gets to it."""
+        if win32gui.IsIconic(hwnd) or not win32gui.IsWindowVisible(hwnd):
+            return self.unhide_behind(hwnd)
+        win32gui.SetWindowPos(hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0,
+                              win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
+
+    def _launch_own(self, target, args, cwd):
+        if target.split(":")[0] in ("http", "https"):
+            raise RuntimeError("web pages go to Claude's own Chrome: use chrome_open(url)")
+        if os.path.splitext(target)[1].lower() not in (".exe", ".com", ".bat", ".cmd", "")                 and os.path.exists(target):
+            try:   # a document: start the program it opens with
+                exe = win32api.FindExecutable(target)[1]
+                if exe and os.path.exists(exe):
+                    target, args = exe, f'"{os.path.abspath(target)}" {args}'.strip()
+            except Exception:
+                pass
+        name = os.path.basename(target).lower()
+        name = name if name.endswith(".exe") else name + ".exe"
+        if name in TAB_APPS and any(w["process"].lower() == name for w in WinBG().list_windows(name[:-4])):
+            raise RuntimeError(f"the user has {name} open: a new one would become a tab in THEIR "
+                               "window. Write the file directly instead, or ask the user")
+        before = self._top_windows()
+        prev = guard_focus()
+        try:
+            return self._start_own(target, args, cwd, before, name)
+        finally:
+            release_focus(prev, self.my_wins)
+
+    def _start_own(self, target, args, cwd, before, name):
+        si = win32process.STARTUPINFO()
+        si.dwFlags = win32con.STARTF_USESHOWWINDOW
+        si.wShowWindow = win32con.SW_SHOWMINNOACTIVE   # straight to the taskbar, never on top
+        si.lpDesktop = r"WinSta0\Default"
+        cmd = f'"{target}" {args}'.strip()
+        try:
+            _, _, pid, _ = win32process.CreateProcess(None, cmd, None, None, False, 0, None, cwd, si)
+        except Exception:
+            # a name on PATH / an app alias
+            p = subprocess.Popen(cmd, startupinfo=_si_min(), cwd=cwd, shell=False)
+            pid = p.pid
+        wins = self.adopt(pid, before=before, name=name)
+        if not wins:
+            return (f"started pid {pid}, but no window of it appeared (it may have handed over to a "
+                    "copy that was already running)")
+        return (f"started pid {pid}: window {wins[0]} «{win32gui.GetWindowText(wins[0])}» is on the user's "
+                "taskbar behind their windows; they can click it to watch")
+
     def launch(self, target, args="", background=True, cwd=None):
         """Start a program, file or URI. background=True starts it without taking focus."""
+        if self.own:
+            return self._launch_own(target, args, cwd)
         if self.hdesk:
             if os.environ.get("GHOSTDESK_VIEWER", "0") == "1":
                 start_viewer()
@@ -338,7 +524,7 @@ class WinBG:
 
     # ---------------- UIA tree ----------------
     def _ref(self, el, win=None):
-        r = f"{'h' if self.desktop else 'e'}{self.next_ref}"
+        r = f"{'h' if (self.desktop or self.own) else 'e'}{self.next_ref}"
         self.next_ref += 1
         self.refs[r] = el
         self.ref_win[r] = win  # top-level window the element lives in (for the ghost cursor)

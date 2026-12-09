@@ -1,16 +1,19 @@
 ---
 name: ghostdesk
-description: Use for ANY task that touches a desktop program, a window or a browser on this computer - opening or using an app (Notepad, Excel, Word, Explorer/Finder, Settings, Telegram, Discord, any installed program), reading what is in a window, clicking buttons, filling fields, saving files through an app, "do it on my computer", AND browser work - developing, loading, testing or debugging a Chrome extension, checking how a web page looks or behaves, reading its console errors, filling a web form. Runs everything in the background with GhostDesk (its own hidden Chrome for browser work) instead of computer-use, headless/puppeteer scripts or shell commands that open windows; the user can switch over and watch.
+description: Use for ANY task that touches a desktop program, a window or a browser on this computer - opening or using an app (Notepad, Excel, Word, Explorer/Finder, Settings, Telegram, Discord, any installed program), reading what is in a window, clicking buttons, filling fields, saving files through an app, "do it on my computer", AND browser work - developing, loading, testing or debugging a Chrome extension, checking how a web page looks or behaves, reading its console errors, filling a web form. Runs everything in the background with GhostDesk (its own Chrome for browser work) instead of computer-use, headless/puppeteer scripts or shell commands that open windows; the user can click Claude's taskbar button and watch.
 ---
 
 # GhostDesk: work in desktop apps without touching the user's screen
 
-The user keeps using this computer while you work. Their mouse, keyboard, active window and screen
-stay theirs. Nothing you do may pop up on their screen, not even for a moment.
+The user keeps using this computer while you work. Their mouse, keyboard and active window stay
+theirs: nothing you open may jump over their windows or take the focus. But nothing is hidden from
+them either: on Windows every program you start is a button on their taskbar, behind their windows,
+and they click it whenever they want to watch you work.
 
 ## Rules
-1. **Programs you need start hidden.** `launch(target, hidden=true)` (the default). This covers apps,
-   files and URLs. Never open GUI programs from the shell: no `Start-Process`, `start`, `explorer`,
+1. **Programs you need are Claude's own windows.** `launch(target, hidden=true)` (the default) opens
+   them behind the user's windows with a taskbar button. This covers apps and files; web pages go to
+   `chrome_open`. Never open GUI programs from the shell: no `Start-Process`, `start`, `explorer`,
    `Invoke-Item`, `ii`, `open`, `open -a`, `xdg-open`, `notepad file.txt`. Command-line tools that
    print to stdout are fine in the shell.
 2. **The user's own windows** (`hidden=false`) only when the task is about a window they already have
@@ -22,7 +25,7 @@ stay theirs. Nothing you do may pop up on their screen, not even for a moment.
 
 ## When to use it (use it more, not less)
 - Any program or window is involved: GhostDesk, not a script that edits the app's files behind its back.
-- **Any browser task: Claude's own hidden Chrome.** It has its own profile, so it never touches the
+- **Any browser task: Claude's own Chrome.** It has its own profile, so it never touches the
   user's Chrome, and it loads unpacked extensions (plain `--load-extension` no longer works in Chrome).
   - Chrome extension work: `chrome_open("https://site.to.test", extension="C:/path/to/ext")`, then
     after every edit `chrome_reload()` and `chrome_console(errors_only=true)`. Check the result with
@@ -46,8 +49,10 @@ stay theirs. Nothing you do may pop up on their screen, not even for a moment.
 6. Close what you opened: `window_action(window, "close", hidden=true)`.
 
 ## Platform notes
-- **Windows:** hidden programs live on a separate invisible desktop. Apps that keep one window per
-  program (Notepad, browsers, Explorer) must be launched hidden, or they open inside the user's window.
+- **Windows:** Claude's programs open on the user's desktop behind their windows, never focused (if one
+  grabs the focus by itself, it is handed straight back). Notepad and Windows Terminal would open as a
+  tab inside the user's window when the user has one open: launch refuses then; write the file directly.
+  `GHOSTDESK_HIDDEN_DESKTOP=1` brings back the old invisible desktop.
   A minimized or tray-hidden window of the user's is opened behind their other windows automatically.
 - **macOS:** hidden programs are started with `open -g -j` and kept hidden. Claude needs Accessibility
   and Screen Recording permission (System Settings > Privacy & Security). If tools say permission is
