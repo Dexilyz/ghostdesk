@@ -228,7 +228,7 @@ def _mac_hide(pid):
 
 
 def _point_button_at_chrome(text=""):
-    """Tells the user's screen what Claude does in its Chrome: the card under the orange frame
+    """Tells the user's screen what Claude does in its Chrome: the card under the status card
     shows `text`, and «Показать, где Claude» opens this window."""
     try:
         import win32process
@@ -267,7 +267,7 @@ def _chrome_note(text):
         pass
 
 
-STATUS_DOC = ("status = a short phrase in the user's language for the card under the orange frame "
+STATUS_DOC = ("status = a short phrase in the user's language for the card under the status card "
               "around Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка "
               "расширения появилась»). The user watches it.")
 
@@ -313,7 +313,7 @@ async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True, 
     --load-extension no longer does), checking what a page really shows, reproducing a web bug.
     Opens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,
     chrome_screenshot, chrome_reload after editing the extension. The window is also in
-    list_windows(hidden=True, filter='Chrome') for ui_* tools. status = a short phrase in the user's language for the card under the orange frame
+    list_windows(hidden=True, filter='Chrome') for ui_* tools. status = a short phrase in the user's language for the card under the status card
     around Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка расширения
     появилась»). The user watches it."""
     status = status or ("Открываю " + url.split("://")[-1][:60] if url else "Загружаю расширение")
@@ -340,7 +340,7 @@ async def chrome_eval(js: str, tab: str = "", status: str = "") -> str:
     """Run JavaScript in a tab of Claude's Chrome and get the value (promises awaited). tab: empty =
     the last opened tab, a part of the URL/title, a target id, or 'worker' = the extension's service
     worker (chrome.* APIs available there). Use it to click/type in pages (element.click(), set
-    .value + dispatch 'input'), read the DOM, or check what a content script changed. status = a short phrase in the user's language for the card under the orange frame
+    .value + dispatch 'input'), read the DOM, or check what a content script changed. status = a short phrase in the user's language for the card under the status card
     around Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка расширения
     появилась»). The user watches it."""
     what = status or "Проверяю страницу"

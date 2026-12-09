@@ -1,5 +1,5 @@
-"""The frame around the window Claude works in: a warm orange outline and, at the bottom of the
-window, a small card saying what Claude is doing right now ("Claude · Пишу: ...").
+"""The card on the window Claude works in: at its top-left, a spinning orange asterisk and a
+line saying what Claude is doing right now ("Пишу: ...", "Нажимаю «Сохранить»").
 
 It is stacked right above that window, so it is only seen when the user looks at that window
 (their own windows on top cover it), and it is click-through: the window under it works as usual."""
@@ -83,42 +83,67 @@ class Frame:
         d.rounded_rectangle((0, 0, w - 1, h - 1), rad, outline=ACCENT + (255,), width=line)
         return img
 
-    def _draw_card(self, pulse):
+    def _spinner(self, size, t):
+        """An orange asterisk that turns and breathes, like a mind at work."""
         from PIL import Image, ImageDraw
+        k = 4                                          # drawn big, scaled down: smooth edges
+        S = size * k
+        img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        c = S / 2
+        rot = t * 2.2                                  # radians per second
+        arms = 6
+        for i in range(arms):
+            a = rot + i * math.pi * 2 / arms
+            # every arm stretches and shrinks a little, out of step with the others
+            ln = S * (0.30 + 0.12 * (0.5 + 0.5 * math.sin(t * 5.0 + i * 1.7)))
+            wdt = S * 0.085
+            x1, y1 = c + math.cos(a) * ln, c + math.sin(a) * ln
+            d.line((c, c, x1, y1), fill=ACCENT + (255,), width=int(wdt * 2))
+            d.ellipse((x1 - wdt, y1 - wdt, x1 + wdt, y1 + wdt), fill=ACCENT + (255,))
+        d.ellipse((c - S * 0.1, c - S * 0.1, c + S * 0.1, c + S * 0.1), fill=ACCENT + (255,))
+        return img.resize((size, size), Image.LANCZOS)
+
+    def _draw_card(self, t):
+        from PIL import Image, ImageChops, ImageDraw
         s = self.s
-        f_name, f_text = _font(round(13 * s), bold=True), _font(round(13 * s))
-        name, text = "Claude", self.text or "работает"
-        maxw = round(520 * s)
-        pad, dot, gap = round(14 * s), round(9 * s), round(9 * s)
+        f_text = _font(round(13.5 * s))
+        text = self.text or "Работаю"
+        maxw = round(460 * s)
+        pad, spin, gap = round(12 * s), round(18 * s), round(9 * s)
         h = round(38 * s)
-        tw = lambda t, f: f.getlength(t)  # noqa: E731
-        room = maxw - pad * 2 - dot - gap * 2 - tw(name, f_name)
-        if tw(text, f_text) > room:
-            while text and tw(text + "…", f_text) > room:
+        room = maxw - pad * 2 - spin - gap
+        if f_text.getlength(text) > room:
+            while text and f_text.getlength(text + "…") > room:
                 text = text[:-1]
             text += "…"
-        w = int(pad * 2 + dot + gap * 2 + tw(name, f_name) + tw(text, f_text)) + 2
-        sh = round(6 * s)                              # room for the shadow
+        tw = int(f_text.getlength(text)) + 2
+        w = pad * 2 + spin + gap + tw
+        sh = round(8 * s)                              # room for the soft shadow
         img = Image.new("RGBA", (w + sh * 2, h + sh * 2), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         for i in range(sh, 0, -1):
-            d.rounded_rectangle((sh - i, sh - i + 2, sh + w + i, sh + h + i + 2), h / 2 + i,
-                                fill=(0, 0, 0, int(14 * (1 - i / sh))))
-        d.rounded_rectangle((sh, sh, sh + w, sh + h), h / 2, fill=CARD_BG + (255,),
-                            outline=ACCENT + (255,), width=max(1, round(1.5 * s)))
-        cx, cy = sh + pad + dot / 2, sh + h / 2
-        ring = dot / 2 + pulse * 4 * s                 # a breathing ring around the dot
-        halo = Image.new("RGBA", img.size, (0, 0, 0, 0))   # blended, not punched through the card
-        ImageDraw.Draw(halo).ellipse((cx - ring, cy - ring, cx + ring, cy + ring),
-                                     fill=ACCENT + (int(110 * (1 - pulse)),))
-        img.alpha_composite(halo)
-        d = ImageDraw.Draw(img)
-        d.ellipse((cx - dot / 2, cy - dot / 2, cx + dot / 2, cy + dot / 2), fill=ACCENT + (255,))
-        x = sh + pad + dot + gap
-        ty = cy - round(9.5 * s)
-        d.text((x, ty), name, font=f_name, fill=CARD_TEXT + (255,))
-        x += tw(name, f_name) + gap
-        d.text((x, ty), text, font=f_text, fill=CARD_SUB + (255,))
+            d.rounded_rectangle((sh - i, sh - i + 2, sh + w + i, sh + h + i + 2), round(12 * s) + i,
+                                fill=(0, 0, 0, int(16 * (1 - i / sh) ** 1.5)))
+        d.rounded_rectangle((sh, sh, sh + w, sh + h), round(12 * s), fill=CARD_BG + (250,),
+                            outline=(225, 221, 210, 255), width=1)
+        img.alpha_composite(self._spinner(spin, t), (sh + pad, sh + (h - spin) // 2))
+        # the text, with a band of light running across it
+        tx, ty = sh + pad + spin + gap, sh + (h - round(19 * s)) // 2
+        mask = Image.new("L", img.size, 0)
+        ImageDraw.Draw(mask).text((tx, ty), text, font=f_text, fill=255)
+        band = Image.new("L", img.size, 0)
+        bd = ImageDraw.Draw(band)
+        span = tw + round(160 * s)
+        bx = tx - round(80 * s) + (t * 0.55 % 1.0) * span
+        bw = round(46 * s)
+        for i in range(-bw, bw + 1, 2):
+            bd.line((bx + i, 0, bx + i, img.height), fill=int(255 * (1 - abs(i) / bw) ** 2), width=2)
+        base = Image.new("RGBA", img.size, CARD_SUB + (255,))
+        lit = Image.new("RGBA", img.size, ACCENT + (255,))
+        txt = Image.composite(lit, base, band)
+        txt.putalpha(mask)
+        img.alpha_composite(txt)
         return img
 
     # ---- per frame ----
@@ -147,19 +172,12 @@ class Frame:
         w, h = r - l, b - t
         if w < 120 or h < 80:
             return self.hide()
-        maximized = bool(user32.IsZoomed(target))
-        key = (l, t, w, h, maximized)
-        if key != self._border_key:
-            self._blit(self.border, self._draw_border(w, h, maximized), l, t, "border")
-            self._border_key = key
-        pulse = (math.sin(time.time() * 3.2) + 1) / 2
-        ckey = (self.text, round(pulse * 8), l, t, w, h)
-        if ckey != self._card_key:
-            img = self._draw_card(pulse)
-            cx = l + (w - img.width) // 2
-            cy = b - img.height - round(14 * self.s)
-            self._blit(self.card, img, cx, cy, "card")
+        now = time.time()
+        ckey = (self.text, int(now * 30), l, t)
+        if ckey != self._card_key:                     # about 30 frames a second
+            img = self._draw_card(now)
+            sh = round(8 * self.s)
+            self._blit(self.card, img, l + round(10 * self.s) - sh, t + round(46 * self.s) - sh, "card")
             self._card_key = ckey
-        self._stack(self.border, target, ours)
         self._stack(self.card, target, ours)
         self.shown = True
