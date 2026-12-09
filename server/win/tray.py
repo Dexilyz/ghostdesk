@@ -140,7 +140,10 @@ class WhereButton:
 
     def update(self, working, title):
         state = "working" if working else "idle"
-        tip = (f"Claude работает в окне «{title[:60]}». Нажми, чтобы показать" if working and title else
+        g = self.ghost
+        hidden_now = g.hidden_working() and (g.hidden_since() >= g.last_event or not title)
+        tip = ("Claude работает в своих скрытых программах. Нажми, чтобы смотреть" if hidden_now else
+               f"Claude работает в окне «{title[:60]}». Нажми, чтобы показать" if working and title else
                "Claude сейчас не работает в окнах. Нажми, чтобы открыть последнее" if self.ghost.target else
                "Claude сейчас не работает в окнах")
         if state == self.state and tip == self.tip:

@@ -300,5 +300,19 @@ async def chrome_close() -> str:
     return await loop.run_in_executor(_chrome_pool, _chrome.close)
 
 
+def _start_button():
+    """Windows: the «Показать, где Claude» tray button (and Claude's cursor) is there from the start,
+    so the user can always find it, whether Claude works in their windows or in hidden ones."""
+    if IS_MAC or os.environ.get("GHOSTDESK_GHOST", "1") == "0":
+        return
+    try:
+        import winbg
+        winbg.start_ghost(wait=0)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 if __name__ == "__main__":
+    import threading
+    threading.Thread(target=_start_button, daemon=True).start()
     mcp.run()
