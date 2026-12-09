@@ -92,8 +92,6 @@ class Frame:
         d.rounded_rectangle((0, 0, w - 1, h - 1), rad, outline=ACCENT + (255,), width=line)
         return img
 
-    SPIN = "\u00b7\u2722\u2733\u2736\u273b\u273d"     # · ✢ ✳ ✶ ✻ ✽, the way Claude Code thinks
-
     _custom = None
 
     @classmethod
@@ -141,23 +139,37 @@ class Frame:
         return img.resize((size, size), Image.LANCZOS)
 
     def _spinner(self, size, t):
-        """Claude Code's thinking mark: the glyphs grow from a dot to a full star and back."""
+        """The thinking mark: the user's own picture if there is one, else the star."""
         custom = self.custom_image()
         if custom is not None:
             return self._custom_spinner(custom, size, t)
-        from PIL import Image, ImageDraw, ImageFont
-        seq = self.SPIN + self.SPIN[-2:0:-1]            # there and back again
-        ch = seq[int(t / MODES.get(getattr(self, "mode", "work"), MODES["work"])[0]) % len(seq)]
-        k = 3
+        return self._star(size, t)
+
+    def _star(self, size, t):
+        """A smooth thinking star: it grows from a dot into eight rays and back, the rays breathe out
+        of step with each other and the whole star turns slowly. Drawn 4x larger, then scaled down."""
+        from PIL import Image, ImageDraw
+        step, turn, speed, _ = MODES.get(getattr(self, "mode", "work"), MODES["work"])
+        k = 4
         S = size * k
-        try:
-            font = ImageFont.truetype(os.path.join(FONT_DIR, "seguisym.ttf"), int(S * 0.95))
-        except OSError:
-            font = _font(int(S * 0.95), bold=True)
+        c = S / 2
         img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        x0, y0, x1, y1 = d.textbbox((0, 0), ch, font=font)
-        d.text(((S - (x1 - x0)) / 2 - x0, (S - (y1 - y0)) / 2 - y0), ch, font=font, fill=ACCENT + (255,))
+        period = step * 12                                   # one dot -> star -> dot cycle
+        grow = 0.5 - 0.5 * math.cos(2 * math.pi * (t / period))
+        grow = 0.18 + 0.82 * grow * grow * (3 - 2 * grow)    # never quite vanishes
+        rot = t * (turn * 0.35 + 0.25)
+        for i in range(8):
+            a = rot + i * math.pi / 4
+            long_ray = 1.0 if i % 2 == 0 else 0.72
+            wob = 1 + 0.12 * math.sin(t * speed * 0.8 + i * 0.9)
+            ln = S * 0.46 * grow * long_ray * wob
+            wdt = S * (0.058 if i % 2 == 0 else 0.046)
+            x1, y1 = c + math.cos(a) * ln, c + math.sin(a) * ln
+            d.line((c, c, x1, y1), fill=ACCENT + (255,), width=max(1, int(wdt * 2)))
+            d.ellipse((x1 - wdt, y1 - wdt, x1 + wdt, y1 + wdt), fill=ACCENT + (255,))
+        core = S * (0.08 + 0.03 * grow)
+        d.ellipse((c - core, c - core, c + core, c + core), fill=ACCENT + (255,))
         return img.resize((size, size), Image.LANCZOS)
 
     def _draw_card(self, t):
