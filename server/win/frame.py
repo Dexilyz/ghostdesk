@@ -83,25 +83,23 @@ class Frame:
         d.rounded_rectangle((0, 0, w - 1, h - 1), rad, outline=ACCENT + (255,), width=line)
         return img
 
+    SPIN = "\u00b7\u2722\u2733\u2736\u273b\u273d"     # · ✢ ✳ ✶ ✻ ✽, the way Claude Code thinks
+
     def _spinner(self, size, t):
-        """An orange asterisk that turns and breathes, like a mind at work."""
-        from PIL import Image, ImageDraw
-        k = 4                                          # drawn big, scaled down: smooth edges
+        """Claude Code's thinking mark: the glyphs grow from a dot to a full star and back."""
+        from PIL import Image, ImageDraw, ImageFont
+        seq = self.SPIN + self.SPIN[-2:0:-1]            # there and back again
+        ch = seq[int(t / 0.12) % len(seq)]
+        k = 3
         S = size * k
+        try:
+            font = ImageFont.truetype(os.path.join(FONT_DIR, "seguisym.ttf"), int(S * 0.95))
+        except OSError:
+            font = _font(int(S * 0.95), bold=True)
         img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        c = S / 2
-        rot = t * 2.2                                  # radians per second
-        arms = 6
-        for i in range(arms):
-            a = rot + i * math.pi * 2 / arms
-            # every arm stretches and shrinks a little, out of step with the others
-            ln = S * (0.30 + 0.12 * (0.5 + 0.5 * math.sin(t * 5.0 + i * 1.7)))
-            wdt = S * 0.085
-            x1, y1 = c + math.cos(a) * ln, c + math.sin(a) * ln
-            d.line((c, c, x1, y1), fill=ACCENT + (255,), width=int(wdt * 2))
-            d.ellipse((x1 - wdt, y1 - wdt, x1 + wdt, y1 + wdt), fill=ACCENT + (255,))
-        d.ellipse((c - S * 0.1, c - S * 0.1, c + S * 0.1, c + S * 0.1), fill=ACCENT + (255,))
+        x0, y0, x1, y1 = d.textbbox((0, 0), ch, font=font)
+        d.text(((S - (x1 - x0)) / 2 - x0, (S - (y1 - y0)) / 2 - y0), ch, font=font, fill=ACCENT + (255,))
         return img.resize((size, size), Image.LANCZOS)
 
     def _draw_card(self, t):
