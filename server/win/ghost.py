@@ -183,7 +183,14 @@ class Ghost:
             return False
         hwnd = steps[-1]["hwnd"]
         rect = list(steps[-1]["rect"])
-        if user32.IsWindow(hwnd):
+        if steps[-1].get("hidden"):
+            # Claude's own hidden window: it stays hidden, the replay plays in the middle of the screen
+            sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+            k = min(1.0, (sw * 0.8) / max(rect[2], 1), (sh * 0.8) / max(rect[3], 1))
+            w, h = int(rect[2] * k), int(rect[3] * k)
+            rect = [(sw - w) // 2, (sh - h) // 2, w, h]
+            hwnd = 0
+        elif user32.IsWindow(hwnd):
             if user32.IsIconic(hwnd) or not user32.IsWindowVisible(hwnd):
                 user32.ShowWindow(hwnd, 9)  # SW_RESTORE
             user32.SetForegroundWindow(hwnd)  # allowed: the user just clicked our button
@@ -191,7 +198,7 @@ class Ghost:
             r = wt.RECT()
             user32.GetWindowRect(hwnd, ctypes.byref(r))
             rect = [r.left, r.top, r.right - r.left, r.bottom - r.top]
-        self._after_replay = hwnd if user32.IsWindow(hwnd) else None
+        self._after_replay = hwnd if hwnd and user32.IsWindow(hwnd) else None
         self.pos = None
         self.replay = replay.Player(self, steps, rect)
         return True

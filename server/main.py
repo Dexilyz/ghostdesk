@@ -227,6 +227,22 @@ def _say_hidden(text):
         pass
 
 
+def _chrome_note(text):
+    """Keeps a picture of Claude's Chrome with what it just did, for the replay."""
+    if IS_MAC or not _chrome.pid:
+        return
+    def go():
+        b = _state[True]
+        for w in b.list_windows("Chrome"):
+            if w.get("pid") == _chrome.pid and not w.get("minimized"):
+                b._rec().record(w["hwnd"], "note", None, None, text, delay=0.5)
+                return
+    try:
+        _pools[True].submit(go)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 async def chrome_run(fn):
     await run(True, "list_windows", "")      # the hidden world (desktop) exists before Chrome starts
     loop = asyncio.get_running_loop()
@@ -253,13 +269,16 @@ async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True) 
     started, r = await chrome_run(lambda: _chrome.open(url, extension, new_tab))
     if started:
         r["note"] = "Claude's Chrome started (hidden)"
+    _chrome_note("Chrome: открываю " + (url or extension))
     return j(r)
 
 
 @mcp.tool()
 async def chrome_reload(reload_tabs: bool = True) -> str:
     """After editing extension files: reload every loaded extension and refresh the open tabs."""
-    return j((await chrome_run(lambda: _chrome.reload(reload_tabs)))[1])
+    r = j((await chrome_run(lambda: _chrome.reload(reload_tabs)))[1])
+    _chrome_note("Chrome: перезагружаю расширение")
+    return r
 
 
 @mcp.tool()
@@ -268,8 +287,11 @@ async def chrome_eval(js: str, tab: str = "") -> str:
     the last opened tab, a part of the URL/title, a target id, or 'worker' = the extension's service
     worker (chrome.* APIs available there). Use it to click/type in pages (element.click(), set
     .value + dispatch 'input'), read the DOM, or check what a content script changed."""
-    _say_hidden("Chrome: " + " ".join(js.split())[:90])
-    return j((await chrome_run(lambda: _chrome.eval(js, tab)))[1])
+    what = "Chrome: " + " ".join(js.split())[:90]
+    _say_hidden(what)
+    r = j((await chrome_run(lambda: _chrome.eval(js, tab)))[1])
+    _chrome_note(what)
+    return r
 
 
 @mcp.tool()

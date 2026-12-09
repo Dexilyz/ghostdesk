@@ -160,6 +160,9 @@ class WhereButton:
         shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid(0)))
 
     def balloon(self, title, text):
+        if time.time() - getattr(self, "_balloon_t", 0) < 12:
+            return   # one message at a time: repeated clicks must not queue a stream of them
+        self._balloon_t = time.time()
         n = self._nid(NIF_INFO)
         n.szInfoTitle = title[:63]
         n.szInfo = text[:255]

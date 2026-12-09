@@ -478,7 +478,10 @@ class WinBG:
 
     def _show(self, x, y, text, click=False, hwnd=None):
         """Glide the cursor (ghost on the user's desktop, or the viewer's) to screen point (x, y),
-        then optionally show a click."""
+        then optionally show a click. Every step is also recorded for the replay, watched or not,
+        in the user's windows and in Claude's hidden ones."""
+        if hwnd:  # the window as it is before this step, for the replay
+            self._rec().record(hwnd, "click" if click else "move", x, y, text, delay=0.45 if click else 0.0)
         if not self._live():
             return
         self._parked = None   # the arrow leaves the field it was resting by
@@ -486,8 +489,6 @@ class WinBG:
         dist = math.dist(last, (x, y)) if last else 400
         wait = min(0.8, max(0.3, 0.22 + dist / 2200))
         extra = {"hwnd": int(hwnd)} if (hwnd and not self.desktop) else {}
-        if extra:  # the window as it is before this step, for the replay
-            self._rec().record(hwnd, "click" if click else "move", x, y, text, delay=0.45 if click else 0.0)
         emit("move", x=int(x), y=int(y), text=text, dur=wait * 0.9, **extra)
         time.sleep(wait)
         self._gpos = (x, y)
@@ -499,7 +500,7 @@ class WinBG:
         """Replay recorder for the user's windows (one per WinBG)."""
         if getattr(self, "_recorder", None) is None:
             from replay import Recorder
-            self._recorder = Recorder(_grab)
+            self._recorder = Recorder(_grab, self.hdesk, bool(self.desktop))
         return self._recorder
 
     def _caret_box(self, el, index):
@@ -567,6 +568,13 @@ class WinBG:
                         "TabItem": "Открываю вкладку", "MenuItem": "Открываю меню"}.get(ctype, "Нажимаю")
                 self._show(*self._center(el), f"{verb} «{name}»" if name else verb, click=True,
                            hwnd=self.ref_win.get(ref))
+            except Exception:
+                pass
+        elif self.ref_win.get(ref):
+            try:   # nobody watching: still keep it for the replay
+                name = el.CurrentName
+                self._rec().record(self.ref_win[ref], "click", *self._center(el),
+                                   f"Нажимаю «{name}»" if name else "Нажимаю", delay=0.45)
             except Exception:
                 pass
         tries = {
@@ -705,10 +713,12 @@ class WinBG:
                         if b:
                             emit("caret", x=round(b[0], 1), y=round(b[1], 1), h=round(b[2], 1), **extra)
                     time.sleep(step)
-                if not self.desktop and self.ref_win.get(ref):
+                if self.ref_win.get(ref):
                     self._rec().record(self.ref_win[ref], "typed", x, y, text, delay=0.15)
                 return "value set (typed visibly)"
             put(cur + text)
+            if text and self.ref_win.get(ref):
+                self._rec().record(self.ref_win[ref], "typed", None, None, text, delay=0.15)
             return "value set"
         try:
             lp = self._pattern(el, P_LEGACY, UIA.IUIAutomationLegacyIAccessiblePattern)
@@ -860,8 +870,7 @@ class WinBG:
                 win32gui.PostMessage(hwnd, win32con.WM_CHAR, ord(ch), 0)
             if live:
                 time.sleep(step)
-        if live and not self.desktop:
-            self._rec().record(top, "typed", None, None, text, delay=0.2)
+        self._rec().record(top, "typed", None, None, text, delay=0.2)
         return f"posted {len(text)} chars to {hwnd:#x}"
 
     VK = {"enter": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "backspace": 0x08, "delete": 0x2E,
@@ -892,8 +901,7 @@ class WinBG:
             self._post_vk(hwnd, vks[-1])
             for vk in reversed(vks[:-1]):
                 self._post_vk(hwnd, vk, down=False)
-        if not self.desktop and self._live():
-            self._rec().record(hwnd, "keys", None, None, keys, delay=0.35)
+        self._rec().record(hwnd, "keys", None, None, keys, delay=0.35)
         return f"posted {keys} to {hwnd:#x}"
 
     # ---------------- pixels ----------------

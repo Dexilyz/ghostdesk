@@ -21,16 +21,17 @@ REPLAY_DIR = os.path.join(EV_DIR, "replay")
 LOG = os.path.join(REPLAY_DIR, "steps.jsonl")
 GAP = 90.0          # seconds of silence that start a new recording session
 MAX_STEPS = 60      # keep the replay short: the last N steps
+_SESSION = {"last": 0.0, "n": 0}   # shared by every recorder (user's windows and hidden ones)
+_SESSION_LOCK = threading.Lock()
 
 
 # ======================================================================= recording (winbg)
 class Recorder:
-    def __init__(self, grab):
+    def __init__(self, grab, hdesk=None, hidden=False):
         self._grab = grab          # winbg._grab(hwnd, w, h) -> PIL image
-        self._pool = ThreadPoolExecutor(max_workers=1)
-        self._last = 0.0
-        self._n = 0
-        self._lock = threading.Lock()
+        self._hidden = hidden      # Claude's own window on the hidden desktop: replay it, never raise it
+        # pictures of hidden windows are taken from a thread on the hidden desktop
+        self._pool = ThreadPoolExecutor(max_workers=1, initializer=hdesk.SetThreadDesktop if hdesk else None)
 
     def record(self, hwnd, kind, x=None, y=None, text="", delay=0.0):
         """Queue one step. x, y are screen coordinates (or None). Never raises."""
@@ -38,14 +39,14 @@ class Recorder:
             import win32gui
             top = win32gui.GetAncestor(int(hwnd), 2) or int(hwnd)
             now = time.time()
-            with self._lock:
-                if now - self._last > GAP:
+            with _SESSION_LOCK:
+                if now - _SESSION["last"] > GAP:
                     shutil.rmtree(REPLAY_DIR, ignore_errors=True)
-                    self._n = 0
+                    _SESSION["n"] = 0
                 os.makedirs(REPLAY_DIR, exist_ok=True)
-                self._last = now
-                self._n += 1
-                n = self._n
+                _SESSION["last"] = now
+                _SESSION["n"] += 1
+                n = _SESSION["n"]
             self._pool.submit(self._shot, n, top, kind, x, y, text, now, delay)
         except Exception:
             pass
@@ -65,7 +66,7 @@ class Recorder:
             name = f"{n:04d}.jpg"
             img.save(os.path.join(REPLAY_DIR, name), "JPEG", quality=82)
             step = {"ts": ts, "hwnd": int(top), "kind": kind, "text": text or "", "frame": name,
-                    "rect": [l, t, w, h], "title": win32gui.GetWindowText(top)}
+                    "rect": [l, t, w, h], "title": win32gui.GetWindowText(top), "hidden": self._hidden}
             if x is not None:
                 step["x"], step["y"] = int(x) - l, int(y) - t
             with open(LOG, "a", encoding="utf-8") as f:
@@ -179,6 +180,11 @@ class Player:
                 t += dur
                 tl.append((t, "frame", i, None))
                 t += self.HOLD_AFTER
+            elif k == "note":   # a step with no cursor: a page opened, a script run in Chrome
+                tl.append((t, "caption", i, s["text"]))
+                t += 0.3
+                tl.append((t, "frame", i, None))
+                t += 1.4
             elif k == "keys":
                 tl.append((t, "caption", i, f"Жму клавиши: {s['text']}"))
                 t += 0.4
