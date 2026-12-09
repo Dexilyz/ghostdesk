@@ -227,14 +227,15 @@ def _mac_hide(pid):
     b._start_keeper()
 
 
-def _point_button_at_chrome():
-    """«Показать, где Claude» then opens Claude's Chrome."""
+def _point_button_at_chrome(text=""):
+    """Tells the user's screen what Claude does in its Chrome: the card under the orange frame
+    shows `text`, and «Показать, где Claude» opens this window."""
     try:
         import win32process
         import winbg
         for h in list(_state[True].my_wins):
             if win32process.GetWindowThreadProcessId(h)[1] == _chrome.pid:
-                winbg.emit("status", hwnd=int(h), text="Claude работает в своём Chrome")
+                winbg.emit("status", hwnd=int(h), text=text or "Работаю в своём Chrome")
                 return
     except Exception:  # noqa: BLE001
         pass
@@ -266,7 +267,12 @@ def _chrome_note(text):
         pass
 
 
-async def chrome_run(fn):
+STATUS_DOC = ("status = a short phrase in the user's language for the card under the orange frame "
+              "around Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка "
+              "расширения появилась»). The user watches it.")
+
+
+async def chrome_run(fn, status=""):
     await run(True, "list_windows", "")      # the hidden world (desktop) exists before Chrome starts
     loop = asyncio.get_running_loop()
     if not OWN_ON_DESKTOP:
@@ -289,15 +295,17 @@ async def chrome_run(fn):
         else:
             started = _chrome.ensure("Default" if OWN_ON_DESKTOP else HIDDEN_DESKTOP, on_start,
                                      minimized=OWN_ON_DESKTOP)
+        if OWN_ON_DESKTOP and status:
+            _point_button_at_chrome(status)     # the card says it while the step runs
         r = fn()
         if OWN_ON_DESKTOP:
-            _point_button_at_chrome()
+            _point_button_at_chrome(status)
         return started, r
     return await loop.run_in_executor(_chrome_pool, go)
 
 
 @mcp.tool()
-async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True) -> str:
+async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True, status: str = "") -> str:
     """Claude's OWN Chrome (own profile, never the user's Chrome; on Windows a taskbar button behind
     the user's windows that they can click to watch). Use it for any
     browser work you would otherwise hack around in code: testing a Chrome extension you are writing
@@ -305,9 +313,12 @@ async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True) 
     --load-extension no longer does), checking what a page really shows, reproducing a web bug.
     Opens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,
     chrome_screenshot, chrome_reload after editing the extension. The window is also in
-    list_windows(hidden=True, filter='Chrome') for ui_* tools."""
-    _say_hidden("Chrome: открываю " + (url or extension))
-    started, r = await chrome_run(lambda: _chrome.open(url, extension, new_tab))
+    list_windows(hidden=True, filter='Chrome') for ui_* tools. status = a short phrase in the user's language for the card under the orange frame
+    around Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка расширения
+    появилась»). The user watches it."""
+    status = status or ("Открываю " + url.split("://")[-1][:60] if url else "Загружаю расширение")
+    _say_hidden(status)
+    started, r = await chrome_run(lambda: _chrome.open(url, extension, new_tab), status)
     if started:
         r["note"] = "Claude's Chrome started (hidden)"
     _chrome_note("Chrome: открываю " + (url or extension))
@@ -315,22 +326,26 @@ async def chrome_open(url: str = "", extension: str = "", new_tab: bool = True) 
 
 
 @mcp.tool()
-async def chrome_reload(reload_tabs: bool = True) -> str:
-    """After editing extension files: reload every loaded extension and refresh the open tabs."""
-    r = j((await chrome_run(lambda: _chrome.reload(reload_tabs)))[1])
+async def chrome_reload(reload_tabs: bool = True, status: str = "") -> str:
+    """After editing extension files: reload every loaded extension and refresh the open tabs.
+    status: what the card on Claude's Chrome says meanwhile."""
+    r = j((await chrome_run(lambda: _chrome.reload(reload_tabs),
+                            status or "Перезагружаю расширение после правки"))[1])
     _chrome_note("Chrome: перезагружаю расширение")
     return r
 
 
 @mcp.tool()
-async def chrome_eval(js: str, tab: str = "") -> str:
+async def chrome_eval(js: str, tab: str = "", status: str = "") -> str:
     """Run JavaScript in a tab of Claude's Chrome and get the value (promises awaited). tab: empty =
     the last opened tab, a part of the URL/title, a target id, or 'worker' = the extension's service
     worker (chrome.* APIs available there). Use it to click/type in pages (element.click(), set
-    .value + dispatch 'input'), read the DOM, or check what a content script changed."""
-    what = "Chrome: " + " ".join(js.split())[:90]
+    .value + dispatch 'input'), read the DOM, or check what a content script changed. status = a short phrase in the user's language for the card under the orange frame
+    around Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка расширения
+    появилась»). The user watches it."""
+    what = status or "Проверяю страницу"
     _say_hidden(what)
-    r = j((await chrome_run(lambda: _chrome.eval(js, tab)))[1])
+    r = j((await chrome_run(lambda: _chrome.eval(js, tab), what))[1])
     _chrome_note(what)
     return r
 
@@ -339,7 +354,8 @@ async def chrome_eval(js: str, tab: str = "") -> str:
 async def chrome_console(tab: str = "", errors_only: bool = False, clear: bool = True) -> str:
     """Console output and uncaught errors collected from every page, service worker and extension
     page of Claude's Chrome since the last call. tab filters by URL part or target type."""
-    return j((await chrome_run(lambda: _chrome.console(tab, errors_only, clear)))[1])
+    return j((await chrome_run(lambda: _chrome.console(tab, errors_only, clear),
+                               "Читаю ошибки в консоли"))[1])
 
 
 @mcp.tool()
@@ -352,7 +368,7 @@ async def chrome_tabs() -> str:
 async def chrome_screenshot(tab: str = "", full_page: bool = False):
     """Picture of a tab of Claude's Chrome (an extension popup: open chrome-extension://<id>/popup.html
     as a tab first)."""
-    png = (await chrome_run(lambda: _chrome.screenshot(tab, full_page)))[1]
+    png = (await chrome_run(lambda: _chrome.screenshot(tab, full_page), "Смотрю, как выглядит страница"))[1]
     return Image(data=png, format="png")
 
 

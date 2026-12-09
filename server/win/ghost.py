@@ -130,6 +130,13 @@ class Ghost:
         # Claude's own text caret: an orange bar where Claude is typing (the arrow stays put)
         self.caret_hwnd = user32.CreateWindowExW(WS_EX, "ClaudeGhostCursor", "Claude caret", WS_POPUP,
                                                  0, 0, 1, 1, None, None, wc.hInstance, None)
+        # the orange frame + «Claude · what it does» card around the window Claude works in
+        from frame import Frame
+
+        def make(title):
+            return user32.CreateWindowExW(WS_EX, "ClaudeGhostCursor", title, WS_POPUP,
+                                          0, 0, 1, 1, None, None, wc.hInstance, None)
+        self.frame = Frame(self, make, to_bitmap, ARROW_PX / 21)
         self.caret = None          # (x, top, h, time, hwnd)
         self.caret_bmp = None      # (h, hbitmap, w)
         self.caret_shown = False
@@ -239,6 +246,8 @@ class Ghost:
                 self.target = None
                 continue
             self.target = int(e["hwnd"])
+            if e.get("text"):
+                self.frame.status(e["text"])
             if k == "caret":
                 self.caret = (float(e["x"]), float(e["y"]), float(e.get("h", 18)), time.time(), self.target)
                 continue
@@ -376,6 +385,13 @@ class Ghost:
                 self.anim = None
         self.place()
         self.place_caret()
+        try:
+            self.frame.place(self.target, {self.hwnd, self.caret_hwnd, self.frame.border, self.frame.card})
+        except Exception:
+            import traceback
+            with open(os.path.join(EV_DIR, "ghost.log"), "a", encoding="utf-8") as f:
+                f.write(time.ctime() + " frame\n" + traceback.format_exc() + "\n")
+            self.frame.hide()
         if self.tray and time.time() - self._tray_t > 0.4:
             self._tray_t = time.time()
             title = ""

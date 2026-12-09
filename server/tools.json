@@ -741,7 +741,7 @@
  },
  {
   "name": "chrome_open",
-  "description": "Claude's OWN Chrome (own profile, never the user's Chrome; on Windows a taskbar button behind\nthe user's windows that they can click to watch). Use it for any\nbrowser work you would otherwise hack around in code: testing a Chrome extension you are writing\n(extension = its folder with manifest.json; loaded unpacked, works in current Chrome where\n--load-extension no longer does), checking what a page really shows, reproducing a web bug.\nOpens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,\nchrome_screenshot, chrome_reload after editing the extension. The window is also in\nlist_windows(hidden=True, filter='Chrome') for ui_* tools.",
+  "description": "Claude's OWN Chrome (own profile, never the user's Chrome; on Windows a taskbar button behind\nthe user's windows that they can click to watch). Use it for any\nbrowser work you would otherwise hack around in code: testing a Chrome extension you are writing\n(extension = its folder with manifest.json; loaded unpacked, works in current Chrome where\n--load-extension no longer does), checking what a page really shows, reproducing a web bug.\nOpens url in a new tab (new_tab=False: navigate the current one). Then: chrome_eval, chrome_console,\nchrome_screenshot, chrome_reload after editing the extension. The window is also in\nlist_windows(hidden=True, filter='Chrome') for ui_* tools. status = a short phrase in the user's language for the card under the orange frame\naround Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка расширения\nпоявилась»). The user watches it.",
   "inputSchema": {
    "properties": {
     "url": {
@@ -758,6 +758,11 @@
      "default": true,
      "title": "New Tab",
      "type": "boolean"
+    },
+    "status": {
+     "default": "",
+     "title": "Status",
+     "type": "string"
     }
    },
    "title": "chrome_openArguments",
@@ -779,13 +784,18 @@
  },
  {
   "name": "chrome_reload",
-  "description": "After editing extension files: reload every loaded extension and refresh the open tabs.",
+  "description": "After editing extension files: reload every loaded extension and refresh the open tabs.\nstatus: what the card on Claude's Chrome says meanwhile.",
   "inputSchema": {
    "properties": {
     "reload_tabs": {
      "default": true,
      "title": "Reload Tabs",
      "type": "boolean"
+    },
+    "status": {
+     "default": "",
+     "title": "Status",
+     "type": "string"
     }
    },
    "title": "chrome_reloadArguments",
@@ -807,7 +817,7 @@
  },
  {
   "name": "chrome_eval",
-  "description": "Run JavaScript in a tab of Claude's Chrome and get the value (promises awaited). tab: empty =\nthe last opened tab, a part of the URL/title, a target id, or 'worker' = the extension's service\nworker (chrome.* APIs available there). Use it to click/type in pages (element.click(), set\n.value + dispatch 'input'), read the DOM, or check what a content script changed.",
+  "description": "Run JavaScript in a tab of Claude's Chrome and get the value (promises awaited). tab: empty =\nthe last opened tab, a part of the URL/title, a target id, or 'worker' = the extension's service\nworker (chrome.* APIs available there). Use it to click/type in pages (element.click(), set\n.value + dispatch 'input'), read the DOM, or check what a content script changed. status = a short phrase in the user's language for the card under the orange frame\naround Claude's Chrome, saying what you do and why (e.g. «Проверяю, что кнопка расширения\nпоявилась»). The user watches it.",
   "inputSchema": {
    "properties": {
     "js": {
@@ -817,6 +827,11 @@
     "tab": {
      "default": "",
      "title": "Tab",
+     "type": "string"
+    },
+    "status": {
+     "default": "",
+     "title": "Status",
      "type": "string"
     }
    },
